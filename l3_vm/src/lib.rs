@@ -216,28 +216,26 @@ impl<'a> BytecodeVM<'a> {
                     },
                     Instruction::Pop { count } => {
                         debug_println!(debug, "    POP {}", count);
-                        match self.stack.len().checked_sub(*count) {
-                            Some(remaining) => {
-                                self.stack.truncate(remaining);
-                                Ok(())
-                            },
-                            None => Err(RuntimeError::generic("stack underflow")),
+                        if let Some(remaining) = self.stack.len().checked_sub(*count) {
+                            self.stack.truncate(remaining);
+                            Ok(())
+                        } else {
+                            Err(RuntimeError::generic("stack underflow"))
                         }
                     },
                     Instruction::Duplicate { index } => {
                         debug_println!(debug, "    DUPLICATE({})", index);
-                        match self
+                        if let Some(&sv) = self
                             .stack
                             .len()
                             .checked_sub(*index)
                             .and_then(|n| n.checked_sub(1))
                             .and_then(|n| self.stack.get(n))
                         {
-                            Some(&sv) => {
-                                self.stack.push(sv);
-                                Ok(())
-                            },
-                            None => Err(RuntimeError::generic("stack underflow")),
+                            self.stack.push(sv);
+                            Ok(())
+                        } else {
+                            Err(RuntimeError::generic("stack underflow"))
                         }
                     },
                     Instruction::Add => {
@@ -291,13 +289,7 @@ impl<'a> BytecodeVM<'a> {
                     Instruction::Negate => {
                         debug_println!(debug, "    NEGATE");
                         let a = self.stack.pop();
-                        match negative(&a, &self.heap) {
-                            Ok(result) => {
-                                self.stack.push(result);
-                                Ok(())
-                            },
-                            Err(e) => Err(e),
-                        }
+                        negative(&a, &self.heap).map(|result| self.stack.push(result))
                     },
                     Instruction::Not => {
                         debug_println!(debug, "    NOT");
@@ -521,15 +513,14 @@ impl<'a> BytecodeVM<'a> {
                     },
                     Instruction::MakeArray { count } => {
                         debug_println!(debug, "    MAKE_ARRAY {}", count);
-                        match self.stack.len().checked_sub(*count) {
-                            Some(start) => {
-                                let elements = self.stack.drain_from(start);
-                                let sv = self.heap.alloc_vector(elements);
-                                self.stack.push(sv);
-                                self.maybe_gc();
-                                Ok(())
-                            },
-                            None => Err(RuntimeError::generic("stack underflow")),
+                        if let Some(start) = self.stack.len().checked_sub(*count) {
+                            let elements = self.stack.drain_from(start);
+                            let sv = self.heap.alloc_vector(elements);
+                            self.stack.push(sv);
+                            self.maybe_gc();
+                            Ok(())
+                        } else {
+                            Err(RuntimeError::generic("stack underflow"))
                         }
                     },
                     Instruction::VectorAppend { count } => {
@@ -560,26 +551,14 @@ impl<'a> BytecodeVM<'a> {
                         debug_println!(debug, "    GET_INDEX");
                         let idx = self.stack.pop();
                         let container = self.stack.top_mut();
-                        match index(container, &idx, &mut self.heap) {
-                            Ok(result) => {
-                                *container = result;
-                                Ok(())
-                            },
-                            Err(e) => Err(e),
-                        }
+                        index(container, &idx, &mut self.heap).map(|result| *container = result)
                     },
                     Instruction::SetIndex => {
                         debug_println!(debug, "    SET_INDEX");
                         let val = self.stack.pop();
                         let idx = self.stack.pop();
                         let container = self.stack.top_mut();
-                        match index_mut(container, &idx, &mut self.heap) {
-                            Ok(target) => {
-                                *target = val;
-                                Ok(())
-                            },
-                            Err(e) => Err(e),
-                        }
+                        index_mut(container, &idx, &mut self.heap).map(|target| *target = val)
                     },
                     Instruction::GetBuiltin { builtin } => {
                         debug_println!(debug, "    GET_BUILTIN {}", builtin);

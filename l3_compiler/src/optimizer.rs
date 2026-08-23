@@ -261,24 +261,25 @@ fn propagate_constants(mut chunk: Chunk, arity: u32) -> (Chunk, bool) {
             in_stack,
         );
         for (succ, out) in outs {
-            let merged = if let Some(dst) = in_stacks
+            let entry = in_stacks
                 .get_mut(succ)
-                .expect("succ is a valid block index")
-            {
-                merge_stack(dst, &out)
-            } else {
-                *in_stacks
-                    .get_mut(succ)
-                    .expect("succ is a valid block index") = Some(out);
-                true
+                .expect("succ is a valid block index");
+            let merged = match entry {
+                Some(dst) => merge_stack(dst, &out),
+                None => {
+                    *entry = Some(out);
+                    true
+                },
             };
-            if merged {
-                let queued_entry = queued.get_mut(succ).expect("succ is a valid block index");
-                if !*queued_entry {
-                    *queued_entry = true;
-                    queue.push_back(succ);
-                }
+            if !merged {
+                continue;
             }
+            let queued_entry = queued.get_mut(succ).expect("succ is a valid block index");
+            if *queued_entry {
+                continue;
+            }
+            *queued_entry = true;
+            queue.push_back(succ);
         }
     }
 
