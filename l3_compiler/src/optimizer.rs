@@ -87,12 +87,14 @@ fn remove_dead_code(chunk: Chunk) -> (Chunk, bool) {
     }
     while let Some(i) = queue.pop_front() {
         for succ in successors(chunk.code.as_slice(), i) {
-            if let Some(reached) = reachable.get_mut(succ)
-                && !*reached
-            {
-                *reached = true;
-                queue.push_back(succ);
+            let Some(reached) = reachable.get_mut(succ) else {
+                continue;
+            };
+            if *reached {
+                continue;
             }
+            *reached = true;
+            queue.push_back(succ);
         }
     }
 
@@ -109,16 +111,16 @@ fn remove_dead_code(chunk: Chunk) -> (Chunk, bool) {
         .enumerate()
     {
         let slot = old_to_new.get_mut(i).expect("i is within the remap table");
-        if *reached {
-            *slot = new_code.len();
-            new_code.push(inst.clone());
-            new_locations.push(loc.clone());
-        } else {
+        if !*reached {
             // Dead offsets are never referenced by reachable code (successors
             // would have made them reachable). Map to entry to avoid
             // accidentally valid remaps.
             *slot = 0;
+            continue;
         }
+        *slot = new_code.len();
+        new_code.push(inst.clone());
+        new_locations.push(loc.clone());
     }
     for inst in &mut new_code {
         remap_offsets(inst, &old_to_new);
@@ -317,34 +319,23 @@ fn build_blocks(code: &[Instruction]) -> Vec<Block> {
     if let Some(first) = starts.first_mut() {
         *first = true;
     }
+    let mut mark = |idx: usize| {
+        if let Some(s) = starts.get_mut(idx) {
+            *s = true;
+        }
+    };
     for (i, inst) in code.iter().enumerate() {
         match inst {
-            Instruction::Jump { offset } => {
-                if let Some(s) = starts.get_mut(offset.as_index()) {
-                    *s = true;
-                }
-            },
+            Instruction::Jump { offset } => mark(offset.as_index()),
             Instruction::JumpIf { offset, .. } => {
-                if let Some(s) = starts.get_mut(offset.as_index()) {
-                    *s = true;
-                }
-                if let Some(s) = starts.get_mut(i + 1) {
-                    *s = true;
-                }
+                mark(offset.as_index());
+                mark(i + 1);
             },
             Instruction::ForLoop { body_offset, .. } => {
-                if let Some(s) = starts.get_mut(body_offset.as_index()) {
-                    *s = true;
-                }
-                if let Some(s) = starts.get_mut(i + 1) {
-                    *s = true;
-                }
+                mark(body_offset.as_index());
+                mark(i + 1);
             },
-            Instruction::Return => {
-                if let Some(s) = starts.get_mut(i + 1) {
-                    *s = true;
-                }
-            },
+            Instruction::Return => mark(i + 1),
             _ => {},
         }
     }

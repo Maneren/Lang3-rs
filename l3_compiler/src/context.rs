@@ -173,30 +173,24 @@ impl Compiler {
             let outer = self.contexts.get(outer_index)?;
             let cur = self.contexts.last()?;
             // Check if this context already captures the given name from the outer context
-            for (j, existing) in cur.upvalues.iter().enumerate() {
-                if existing.is_local
-                    && let Some(l) = outer.locals.get(LocalIndex(existing.index))
-                    && l.name == name
-                {
-                    return Some(idx(j));
-                }
+            if let Some(j) = cur.upvalues.iter().enumerate().find_map(|(j, existing)| {
+                (existing.is_local
+                    && outer
+                        .locals
+                        .get(LocalIndex(existing.index))
+                        .is_some_and(|l| l.name == name))
+                .then_some(j)
+            }) {
+                return Some(idx(j));
             }
         }
         let outer = self.contexts.get(outer_index)?;
-        if let Some(i) = outer.locals.iter().position(|local| local.name == name) {
-            // A closure captures this local: its slot now has another holder.
-            let outer = self.contexts.get_mut(outer_index)?;
-            if let Some(local) = outer.locals.get_mut(idx(i)) {
-                local.possibly_aliased = true;
-            }
-            return Some(self.add_upvalue(true, i));
+        let i = outer.locals.iter().position(|local| local.name == name)?;
+        // A closure captures this local: its slot now has another holder.
+        if let Some(local) = self.contexts.get_mut(outer_index)?.locals.get_mut(idx(i)) {
+            local.possibly_aliased = true;
         }
-        // Check outer's upvalues
-        for _uv in &self.contexts.get(outer_index)?.upvalues {
-            // We need to find if the outer captures this name
-            // For MVP, we only handle one level of upvalue nesting
-        }
-        None
+        Some(self.add_upvalue(true, i))
     }
 
     pub(crate) fn add_upvalue(&mut self, is_local: bool, index: usize) -> UpvalueIndex {

@@ -358,15 +358,21 @@ fn builtin_sum(args: &[StackValue], heap: &mut Heap) -> RuntimeResult<StackValue
     let mut double_total: f64 = 0.0;
     let mut is_float = false;
     for sv in v {
-        match sv.as_primitive() {
-            Some(Primitive::Integer(i)) => {
+        let Some(prim) = sv.as_primitive() else {
+            return Err(RuntimeError::type_error(format!(
+                "sum requires numeric elements, got {}",
+                sv.type_name(heap)
+            )));
+        };
+        match prim {
+            Primitive::Integer(i) => {
                 if is_float {
                     double_total += i as f64;
                 } else {
                     int_total = int_total.wrapping_add(i);
                 }
             },
-            Some(Primitive::Double(f)) => {
+            Primitive::Double(f) => {
                 if !is_float {
                     double_total = int_total as f64;
                     is_float = true;

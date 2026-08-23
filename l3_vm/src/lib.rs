@@ -766,20 +766,18 @@ impl<'a> BytecodeVM<'a> {
             mark_stack_value(sv, &self.heap.cells);
         }
         for frame in &self.frames {
-            if let Some((_, ref sv)) = frame.closure_info {
+            if let Some((_, sv)) = frame.closure_info.as_ref() {
                 mark_stack_value(sv, &self.heap.cells);
             }
-            for uv in frame.upvalues.iter() {
-                if let Ok(uv) = uv.try_borrow() {
-                    mark_stack_value(&uv.value, &self.heap.cells);
-                }
-            }
+            frame
+                .upvalues
+                .iter()
+                .filter_map(|uv| uv.try_borrow().ok())
+                .for_each(|uv| mark_stack_value(&uv.value, &self.heap.cells));
             if let Some(map) = &frame.captured_locals {
-                for cell in map.values() {
-                    if let Ok(cell) = cell.try_borrow() {
-                        mark_stack_value(&cell.value, &self.heap.cells);
-                    }
-                }
+                map.values()
+                    .filter_map(|cell| cell.try_borrow().ok())
+                    .for_each(|cell| mark_stack_value(&cell.value, &self.heap.cells));
             }
         }
         for sv in self.global_symbols.values() {
@@ -788,13 +786,11 @@ impl<'a> BytecodeVM<'a> {
         for sv in &self.builtin_values {
             mark_stack_value(sv, &self.heap.cells);
         }
-        for key in &self.constant_keys {
-            if let Some(key) = *key
-                && let Some(cell) = self.heap.cells.get(key)
-            {
-                cell.mark(&self.heap.cells);
-            }
-        }
+        self.constant_keys
+            .iter()
+            .filter_map(|k| *k)
+            .filter_map(|k| self.heap.cells.get(k))
+            .for_each(|cell| cell.mark(&self.heap.cells));
     }
 
     fn call_function(
