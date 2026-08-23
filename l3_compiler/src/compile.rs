@@ -591,7 +591,6 @@ impl Compiler {
         }
 
         self.emit(Instruction::SetIndex);
-        self.emit(Instruction::Pop { count: 1 });
         Ok(())
     }
 

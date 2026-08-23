@@ -557,8 +557,8 @@ impl<'a> BytecodeVM<'a> {
                         debug_println!(debug, "    SET_INDEX");
                         let val = self.stack.pop();
                         let idx = self.stack.pop();
-                        let container = self.stack.top_mut();
-                        index_mut(container, &idx, &mut self.heap).map(|target| *target = val)
+                        let mut container = self.stack.pop();
+                        index_mut(&mut container, &idx, &mut self.heap).map(|target| *target = val)
                     },
                     Instruction::GetBuiltin { builtin } => {
                         debug_println!(debug, "    GET_BUILTIN {}", builtin);

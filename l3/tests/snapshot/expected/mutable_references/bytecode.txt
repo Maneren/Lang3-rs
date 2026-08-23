@@ -22,6 +22,5 @@
 0001 | GET_LOCAL     1
 0002 | GET_LOCAL     2
 0003 | SET_INDEX
-0004 | POP           1
-0005 | CONSTANT      0 (nil)
-0006 | RETURN
+0004 | CONSTANT      0 (nil)
+0005 | RETURN
