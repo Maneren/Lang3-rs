@@ -406,33 +406,7 @@ impl Compiler {
         if let Some(name) = na.names.first() {
             self.ensure_mutable_binding(&name.name)?;
         }
-        if let Some(target) = na.names.first()
-            && let Expression::BinaryExpression(be) = &*na.expression
-            && be.op == BinaryOperator::Plus
-            && let Expression::Variable(var) = &*be.lhs
-            && let Variable::Identifier(id) = var
-            && id.name == target.name
-            && let Expression::Literal(Literal::Array(arr)) = &*be.rhs
-            && let VarType::Local(slot) = self.resolve_variable(&target.name)
-            && self
-                .current_context()
-                .locals
-                .get(slot)
-                .is_some_and(|local| !local.possibly_aliased)
-            && !arr
-                .elements
-                .iter()
-                .any(|elem| self.expression_references_name(elem, &target.name))
-        {
-            self.emit(Instruction::GetLocal { index: slot });
-            for elem in &arr.elements {
-                self.mark_expression_aliased(elem);
-                self.compile_expression(elem)?;
-            }
-            self.emit(Instruction::VectorAppend {
-                count: idx(arr.elements.len()),
-            });
-            self.emit(Instruction::SetLocal { index: slot });
+        if self.try_emit_name_vector_append(na)? {
             return Ok(());
         }
         self.mark_expression_aliased(&na.expression);
@@ -446,6 +420,58 @@ impl Compiler {
             self.emit_variable_set(name);
         }
         Ok(())
+    }
+
+    fn try_emit_name_vector_append(&mut self, na: &NameAssignment) -> Result<bool, CompileError> {
+        let Some(target) = na.names.first() else {
+            return Ok(false);
+        };
+        let Expression::BinaryExpression(be) = &*na.expression else {
+            return Ok(false);
+        };
+        if be.op != BinaryOperator::Plus {
+            return Ok(false);
+        }
+        let Expression::Variable(var) = &*be.lhs else {
+            return Ok(false);
+        };
+        let Variable::Identifier(id) = var else {
+            return Ok(false);
+        };
+        if id.name != target.name {
+            return Ok(false);
+        }
+        let Expression::Literal(Literal::Array(arr)) = &*be.rhs else {
+            return Ok(false);
+        };
+        let VarType::Local(slot) = self.resolve_variable(&target.name) else {
+            return Ok(false);
+        };
+        if !self
+            .current_context()
+            .locals
+            .get(slot)
+            .is_some_and(|local| !local.possibly_aliased)
+        {
+            return Ok(false);
+        }
+        if arr
+            .elements
+            .iter()
+            .any(|elem| self.expression_references_name(elem, &target.name))
+        {
+            return Ok(false);
+        }
+        self.emit(Instruction::GetLocal { index: slot });
+        for elem in &arr.elements {
+            self.mark_expression_aliased(elem);
+            self.compile_expression(elem)?;
+        }
+        self.emit(Instruction::VectorAppend {
+            count: idx(arr.elements.len()),
+        });
+        self.emit(Instruction::SetLocal { index: slot });
+        Ok(true)
     }
 
     pub(crate) fn compile_op_assign(
@@ -464,32 +490,7 @@ impl Compiler {
         name: &str,
     ) -> Result<(), CompileError> {
         self.ensure_mutable_binding(name)?;
-
-        // `v += [elems]` on an exclusively-owned local vector: append
-        // in place, avoiding the temp array, the full clone and a new
-        // heap allocation.
-        if oa.op == AssignmentOperator::Plus
-            && let Expression::Literal(Literal::Array(arr)) = &*oa.expression
-            && let VarType::Local(slot) = self.resolve_variable(name)
-            && self
-                .current_context()
-                .locals
-                .get(slot)
-                .is_some_and(|local| !local.possibly_aliased)
-            && !arr
-                .elements
-                .iter()
-                .any(|elem| self.expression_references_name(elem, name))
-        {
-            self.compile_variable(&oa.variable)?;
-            for elem in &arr.elements {
-                self.mark_expression_aliased(elem);
-                self.compile_expression(elem)?;
-            }
-            self.emit(Instruction::VectorAppend {
-                count: idx(arr.elements.len()),
-            });
-            self.emit(Instruction::SetLocal { index: slot });
+        if self.try_emit_op_vector_append(oa, name)? {
             return Ok(());
         }
 
@@ -511,6 +512,50 @@ impl Compiler {
         self.emit_variable_set(name);
 
         Ok(())
+    }
+
+    fn try_emit_op_vector_append(
+        &mut self,
+        oa: &OperatorAssignment,
+        name: &str,
+    ) -> Result<bool, CompileError> {
+        if oa.op != AssignmentOperator::Plus {
+            return Ok(false);
+        }
+        let Expression::Literal(Literal::Array(arr)) = &*oa.expression else {
+            return Ok(false);
+        };
+        let VarType::Local(slot) = self.resolve_variable(name) else {
+            return Ok(false);
+        };
+        if !self
+            .current_context()
+            .locals
+            .get(slot)
+            .is_some_and(|local| !local.possibly_aliased)
+        {
+            return Ok(false);
+        }
+        if arr
+            .elements
+            .iter()
+            .any(|elem| self.expression_references_name(elem, name))
+        {
+            return Ok(false);
+        }
+        // `v += [elems]` on an exclusively-owned local vector: append
+        // in place, avoiding the temp array, the full clone and a new
+        // heap allocation.
+        self.compile_variable(&oa.variable)?;
+        for elem in &arr.elements {
+            self.mark_expression_aliased(elem);
+            self.compile_expression(elem)?;
+        }
+        self.emit(Instruction::VectorAppend {
+            count: idx(arr.elements.len()),
+        });
+        self.emit(Instruction::SetLocal { index: slot });
+        Ok(true)
     }
 
     fn compile_index_expression_assignment(

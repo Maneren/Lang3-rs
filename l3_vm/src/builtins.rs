@@ -265,11 +265,11 @@ fn builtin_map(args: &[StackValue], heap: &mut Heap) -> RuntimeResult<StackValue
     .clone();
     match func_data {
         Function::Builtin(b) => {
-            let mut result = Vec::new();
             let b = b.clone();
-            for elem in vec {
-                result.push(b.invoke(slice::from_ref(&elem), heap)?);
-            }
+            let result = vec
+                .into_iter()
+                .map(|elem| b.invoke(slice::from_ref(&elem), heap))
+                .collect::<RuntimeResult<Vec<_>>>()?;
             Ok(heap.alloc_vector(result))
         },
         Function::Bytecode(_) => Err(RuntimeError::type_error(
@@ -292,13 +292,11 @@ fn builtin_count(args: &[StackValue], heap: &mut Heap) -> RuntimeResult<StackVal
     .clone();
     match func_data {
         Function::Builtin(b) => {
-            let mut total = 0i64;
             let b = b.clone();
-            for elem in vec {
-                if b.invoke(slice::from_ref(&elem), heap)?.is_truthy(heap) {
-                    total += 1;
-                }
-            }
+            let total = vec.into_iter().try_fold(0i64, |acc, elem| {
+                let is_truthy = b.invoke(slice::from_ref(&elem), heap)?.is_truthy(heap);
+                Ok::<i64, Box<RuntimeError>>(if is_truthy { acc + 1 } else { acc })
+            })?;
             Ok(StackValue::Primitive(Primitive::Integer(total)))
         },
         Function::Bytecode(_) => Err(RuntimeError::type_error(
