@@ -23,15 +23,14 @@
 0021 | SUBTRACT
 0022 | SET_LOCAL     5
 0023 | CONSTANT      3 (6)
-0024 | CONSTANT      4 (1)
-0025 | FOR_LOOP   ctrl=   5 lim=   6 body=  27 LT step=   7
-0026 | JUMP         32
-0027 | GET_LOCAL     4
-0028 | GET_LOCAL     5
-0029 | ADD
-0030 | SET_LOCAL     4
-0031 | JUMP         25
-0032 | GET_LOCAL     4
-0033 | CALL_BUILTIN println 1 false
-0034 | POP           8
-0035 | RETURN
+0024 | FOR_LOOP   ctrl=   5 lim=   6 body=  26 LT step=const1
+0025 | JUMP         31
+0026 | GET_LOCAL     4
+0027 | GET_LOCAL     5
+0028 | ADD
+0029 | SET_LOCAL     4
+0030 | JUMP         24
+0031 | GET_LOCAL     4
+0032 | CALL_BUILTIN println 1 false
+0033 | POP           7
+0034 | RETURN

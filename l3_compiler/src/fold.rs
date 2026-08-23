@@ -84,7 +84,47 @@ impl Compiler {
             (HeapData::String(a), HeapData::String(b)) if be.op == BinaryOperator::Plus => {
                 Some(HeapData::String(format!("{a}{b}")))
             },
+            (HeapData::String(s), HeapData::Primitive(Primitive::Integer(n)))
+            | (HeapData::Primitive(Primitive::Integer(n)), HeapData::String(s))
+                if be.op == BinaryOperator::Multiply =>
+            {
+                Self::fold_string_repeat(s, *n)
+            },
             _ => None,
+        }
+    }
+
+    fn fold_string_repeat(s: &str, n: i64) -> Option<HeapData> {
+        if n <= 0 {
+            return Some(HeapData::String(String::new()));
+        }
+        if n > 1_000 {
+            return None;
+        }
+        let Ok(n_usize) = usize::try_from(n) else {
+            return None;
+        };
+        if s.len()
+            .checked_mul(n_usize)
+            .is_none_or(|len| len > 32 * 1024)
+        {
+            return None;
+        }
+        Some(HeapData::String(s.repeat(n_usize)))
+    }
+
+    pub(crate) fn try_fold_truthy(&mut self, expr: &Expression) -> Option<bool> {
+        let data = self.try_fold_expression(expr)?;
+        Some(Self::is_truthy_data(&data))
+    }
+
+    fn is_truthy_data(data: &HeapData) -> bool {
+        match data {
+            HeapData::Nil => false,
+            HeapData::Primitive(p) => p.is_truthy(),
+            HeapData::String(s) => !s.is_empty(),
+            HeapData::Vector(v) => !v.is_empty(),
+            HeapData::Function(_) => true,
         }
     }
 }

@@ -70,6 +70,14 @@ fn optimize_chunk(chunk: Chunk, pool: &mut ConstantPool, arity: u32) -> (Chunk, 
     changed |= c;
     let (chunk, c) = fold_constants(&chunk, pool);
     changed |= c;
+    let (chunk, c) = fold_builtin_constants(chunk, pool);
+    changed |= c;
+    let (chunk, c) = simplify_constant_jumps(chunk, pool);
+    changed |= c;
+    let (chunk, c) = peephole_jumps(chunk);
+    changed |= c;
+    let (chunk, c) = peephole_pops(chunk);
+    changed |= c;
     (chunk, changed)
 }
 
@@ -668,7 +676,12 @@ fn fold_binary(
             _ => None,
         },
         Instruction::Subtract => fold_numeric(lhs, rhs, |a, b| (a - b).ok()),
-        Instruction::Multiply => fold_numeric(lhs, rhs, |a, b| (a * b).ok()),
+        Instruction::Multiply => {
+            if let Some(folded) = fold_string_repeat(lhs, rhs) {
+                return Some(folded);
+            }
+            fold_numeric(lhs, rhs, |a, b| (a * b).ok())
+        },
         Instruction::Divide => fold_numeric(lhs, rhs, |a, b| (a / b).ok()),
         Instruction::Modulo => fold_numeric(lhs, rhs, |a, b| (a % b).ok()),
         Instruction::Power => fold_numeric(lhs, rhs, |a, b| a.pow(b).ok()),
@@ -748,10 +761,525 @@ fn is_truthy_data(data: &HeapData) -> bool {
     }
 }
 
+fn fold_string_repeat(lhs: &HeapData, rhs: &HeapData) -> Option<HeapData> {
+    let (s, n) = match (lhs, rhs) {
+        (HeapData::String(s), HeapData::Primitive(Primitive::Integer(n)))
+        | (HeapData::Primitive(Primitive::Integer(n)), HeapData::String(s)) => (s, *n),
+        _ => return None,
+    };
+    if n <= 0 {
+        return Some(HeapData::String(String::new()));
+    }
+    if n > 1_000 {
+        return None;
+    }
+    let Ok(n_usize) = usize::try_from(n) else {
+        return None;
+    };
+    if s.len()
+        .checked_mul(n_usize)
+        .is_none_or(|len| len > 32 * 1024)
+    {
+        return None;
+    }
+    Some(HeapData::String(s.repeat(n_usize)))
+}
+
 /// Append `data` to the pool if absent; reuse the existing slot otherwise.
 fn add_constant(pool: &mut ConstantPool, data: HeapData) -> ConstantIndex {
     if let Some(i) = pool.iter().position(|existing| *existing == data) {
         return idx(i);
     }
     pool.push(data)
+}
+
+// ---------------------------------------------------------------------------
+// Fold pure builtin calls on constants (O-BUILTIN-FOLD)
+// ---------------------------------------------------------------------------
+
+fn fold_builtin_constants(chunk: Chunk, pool: &mut ConstantPool) -> (Chunk, bool) {
+    let len = chunk.code.len().as_index();
+    if len == 0 {
+        return (chunk, false);
+    }
+    let code = chunk.code.as_slice().to_vec();
+    let locs = chunk.locations.clone();
+    let targets = jump_targets(&code);
+    let mut new_code = Vec::with_capacity(len);
+    let mut new_locs = Vec::with_capacity(len);
+    let mut old_to_new = vec![0usize; len];
+    let mut changed = false;
+    let mut i = 0usize;
+    while i < len {
+        // Try forward window: n Constants + CallBuiltin
+        let mut folded = None;
+        // Forward scan: try n = 0,1,2
+        for n in 0..=2 {
+            if i + n >= len {
+                continue;
+            }
+            // don't fold across a jump target
+            if (i..=i + n).any(|k| targets[k]) {
+                continue;
+            }
+            if let Instruction::CallBuiltin {
+                builtin,
+                arg_count,
+                keep_return_value,
+            } = &code[i + n]
+                && *arg_count as usize == n
+                && *keep_return_value
+            {
+                let mut args = Vec::with_capacity(n);
+                let mut ok = true;
+                for k in 0..n {
+                    if let Instruction::Constant { index } = &code[i + k]
+                        && let Some(data) = pool.get(*index)
+                    {
+                        args.push(data.clone());
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok {
+                    if let Some(data) = try_fold_builtin(*builtin, &args) {
+                        folded = Some((data, n + 1));
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some((data, count)) = folded {
+            changed = true;
+            let idx = add_constant(pool, data);
+            new_code.push(Instruction::Constant { index: idx });
+            new_locs.push(locs[i].clone());
+            let new_idx = new_code.len() - 1;
+            for k in 0..count {
+                old_to_new[i + k] = new_idx;
+            }
+            i += count;
+            continue;
+        }
+        old_to_new[i] = new_code.len();
+        new_code.push(code[i].clone());
+        new_locs.push(locs[i].clone());
+        i += 1;
+    }
+    if !changed {
+        return (chunk, false);
+    }
+    for inst in &mut new_code {
+        remap_offsets(inst, &old_to_new);
+    }
+    (
+        Chunk {
+            code: Code::from(new_code),
+            locations: new_locs,
+        },
+        true,
+    )
+}
+
+fn try_fold_builtin(builtin: l3_runtime::BuiltinId, args: &[HeapData]) -> Option<HeapData> {
+    use l3_runtime::BuiltinId;
+    match builtin {
+        BuiltinId::Len => {
+            let arg = args.first()?;
+            match arg {
+                HeapData::String(s) => {
+                    let len = i64::try_from(s.chars().count()).ok()?;
+                    Some(HeapData::Primitive(Primitive::Integer(len)))
+                },
+                _ => None,
+            }
+        },
+        BuiltinId::Str => {
+            let arg = args.first();
+            let s = match arg {
+                None => String::new(),
+                Some(HeapData::Nil) => "nil".to_string(),
+                Some(HeapData::Primitive(p)) => format!("{p}"),
+                Some(HeapData::String(s)) => s.clone(),
+                _ => return None,
+            };
+            Some(HeapData::String(s))
+        },
+        BuiltinId::Int => {
+            let arg = args.first()?;
+            // Mirror builtin_int's to_integer: only handle primitive/string that parse
+            match arg {
+                HeapData::Primitive(Primitive::Integer(i)) => {
+                    Some(HeapData::Primitive(Primitive::Integer(*i)))
+                },
+                HeapData::Primitive(Primitive::Double(f)) => {
+                    Some(HeapData::Primitive(Primitive::Integer(*f as i64)))
+                },
+                HeapData::Primitive(Primitive::Bool(b)) => {
+                    Some(HeapData::Primitive(Primitive::Integer(i64::from(*b))))
+                },
+                HeapData::String(s) => {
+                    // Trim and parse like to_integer? Simplify: parse as integer if all digits
+                    let s = s.trim();
+                    if let Ok(i) = s.parse::<i64>() {
+                        Some(HeapData::Primitive(Primitive::Integer(i)))
+                    } else if let Ok(f) = s.parse::<f64>() {
+                        Some(HeapData::Primitive(Primitive::Integer(f as i64)))
+                    } else {
+                        None
+                    }
+                },
+                _ => None,
+            }
+        },
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Simplify Constant + JumpIf (O-JUMP-CONST)
+// ---------------------------------------------------------------------------
+
+fn jump_targets(code: &[Instruction]) -> Vec<bool> {
+    let mut targets = vec![false; code.len()];
+    for inst in code {
+        match inst {
+            Instruction::Jump { offset } | Instruction::JumpIf { offset, .. } => {
+                if let Some(t) = targets.get_mut(offset.as_index()) {
+                    *t = true;
+                }
+            },
+            Instruction::ForLoop { body_offset, .. } => {
+                if let Some(t) = targets.get_mut(body_offset.as_index()) {
+                    *t = true;
+                }
+            },
+            _ => {},
+        }
+    }
+    targets
+}
+
+fn simplify_constant_jumps(chunk: Chunk, pool: &ConstantPool) -> (Chunk, bool) {
+    let len = chunk.code.len().as_index();
+    if len < 2 {
+        return (chunk, false);
+    }
+    let code = chunk.code.as_slice().to_vec();
+    let locs = chunk.locations.clone();
+    let targets = jump_targets(&code);
+    let mut new_code = Vec::with_capacity(len);
+    let mut new_locs = Vec::with_capacity(len);
+    let mut old_to_new = vec![0usize; len];
+    let mut changed = false;
+    let mut i = 0usize;
+    while i < len {
+        if i + 1 < len && !targets[i] && !targets[i + 1] {
+            if let (
+                Instruction::Constant { index: cond_idx },
+                Instruction::JumpIf {
+                    offset,
+                    expected,
+                    keep_jump,
+                    keep_stay,
+                },
+            ) = (&code[i], &code[i + 1])
+                && let Some(data) = pool.get(*cond_idx)
+            {
+                let truthy = is_truthy_data(data);
+                let should_jump = truthy == *expected;
+                if should_jump {
+                    if *keep_jump {
+                        // keep cond: Constant; Jump
+                        let ni = new_code.len();
+                        old_to_new[i] = ni;
+                        new_code.push(Instruction::Constant { index: *cond_idx });
+                        new_locs.push(locs[i].clone());
+                        let nj = new_code.len();
+                        old_to_new[i + 1] = nj;
+                        new_code.push(Instruction::Jump { offset: *offset });
+                        new_locs.push(locs[i + 1].clone());
+                    } else {
+                        // pop cond: just Jump
+                        let nj = new_code.len();
+                        old_to_new[i] = nj;
+                        old_to_new[i + 1] = nj;
+                        new_code.push(Instruction::Jump { offset: *offset });
+                        new_locs.push(locs[i + 1].clone());
+                    }
+                    changed = true;
+                    i += 2;
+                    continue;
+                }
+                // should not jump
+                if *keep_stay {
+                    // keep cond
+                    let ni = new_code.len();
+                    old_to_new[i] = ni;
+                    old_to_new[i + 1] = ni;
+                    new_code.push(Instruction::Constant { index: *cond_idx });
+                    new_locs.push(locs[i].clone());
+                } else {
+                    // pop cond -> nothing
+                    let ni = new_code.len();
+                    old_to_new[i] = ni;
+                    old_to_new[i + 1] = ni;
+                }
+                changed = true;
+                i += 2;
+                continue;
+            }
+        }
+        old_to_new[i] = new_code.len();
+        new_code.push(code[i].clone());
+        new_locs.push(locs[i].clone());
+        i += 1;
+    }
+    if !changed {
+        return (chunk, false);
+    }
+    for inst in &mut new_code {
+        remap_offsets(inst, &old_to_new);
+    }
+    (
+        Chunk {
+            code: Code::from(new_code),
+            locations: new_locs,
+        },
+        true,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Peephole: jump threading and jump-to-next elimination
+// ---------------------------------------------------------------------------
+
+fn peephole_jumps(chunk: Chunk) -> (Chunk, bool) {
+    let len = chunk.code.len().as_index();
+    if len == 0 {
+        return (chunk, false);
+    }
+    let code = chunk.code.as_slice().to_vec();
+    let locs = chunk.locations.clone();
+    // Precompute threaded targets using original code
+    let mut threaded = vec![None; len];
+    for i in 0..len {
+        match &code[i] {
+            Instruction::Jump { offset } => {
+                let mut target = offset.as_index();
+                for _ in 0..16 {
+                    if let Some(Instruction::Jump { offset: t }) = code.get(target) {
+                        if t.as_index() == target {
+                            break;
+                        }
+                        target = t.as_index();
+                    } else {
+                        break;
+                    }
+                }
+                if target != offset.as_index() {
+                    threaded[i] = Some(idx(target));
+                }
+            },
+            Instruction::JumpIf { offset, .. } => {
+                let mut target = offset.as_index();
+                for _ in 0..16 {
+                    if let Some(Instruction::Jump { offset: t }) = code.get(target) {
+                        if t.as_index() == target {
+                            break;
+                        }
+                        target = t.as_index();
+                    } else {
+                        break;
+                    }
+                }
+                if target != offset.as_index() {
+                    threaded[i] = Some(idx(target));
+                }
+            },
+            _ => {},
+        }
+    }
+    let mut new_code = Vec::with_capacity(len);
+    let mut new_locs = Vec::with_capacity(len);
+    let mut old_to_new = vec![0usize; len];
+    let mut changed = false;
+    for i in 0..len {
+        match &code[i] {
+            Instruction::Jump { offset } => {
+                // jump to next is nop
+                if offset.as_index() == i + 1 {
+                    old_to_new[i] = new_code.len();
+                    changed = true;
+                    continue;
+                }
+                if let Some(t) = threaded[i] {
+                    old_to_new[i] = new_code.len();
+                    new_code.push(Instruction::Jump { offset: t });
+                    new_locs.push(locs[i].clone());
+                    changed = true;
+                    continue;
+                }
+                old_to_new[i] = new_code.len();
+                new_code.push(code[i].clone());
+                new_locs.push(locs[i].clone());
+            },
+            Instruction::JumpIf {
+                expected,
+                keep_jump,
+                keep_stay,
+                ..
+            } => {
+                if let Some(t) = threaded[i] {
+                    old_to_new[i] = new_code.len();
+                    new_code.push(Instruction::JumpIf {
+                        offset: t,
+                        expected: *expected,
+                        keep_jump: *keep_jump,
+                        keep_stay: *keep_stay,
+                    });
+                    new_locs.push(locs[i].clone());
+                    changed = true;
+                    continue;
+                }
+                old_to_new[i] = new_code.len();
+                new_code.push(code[i].clone());
+                new_locs.push(locs[i].clone());
+            },
+            _ => {
+                old_to_new[i] = new_code.len();
+                new_code.push(code[i].clone());
+                new_locs.push(locs[i].clone());
+            },
+        }
+    }
+    if !changed {
+        return (chunk, false);
+    }
+    for inst in &mut new_code {
+        remap_offsets(inst, &old_to_new);
+    }
+    (
+        Chunk {
+            code: Code::from(new_code),
+            locations: new_locs,
+        },
+        true,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Peephole: pop coalescing and dead Constant+Pop
+// ---------------------------------------------------------------------------
+
+fn peephole_pops(chunk: Chunk) -> (Chunk, bool) {
+    let len = chunk.code.len().as_index();
+    if len == 0 {
+        return (chunk, false);
+    }
+    let code = chunk.code.as_slice().to_vec();
+    let locs = chunk.locations.clone();
+    let targets = jump_targets(&code);
+    let mut new_code = Vec::with_capacity(len);
+    let mut new_locs = Vec::with_capacity(len);
+    let mut old_to_new = vec![0usize; len];
+    let mut changed = false;
+    let mut i = 0usize;
+    while i < len {
+        // Merge consecutive Pops - only if none in span is a jump target (except
+        // possibly first if merged, but then jump to later in span would be wrong)
+        if let Instruction::Pop { count } = &code[i] {
+            let mut total = *count;
+            let mut j = i + 1;
+            while j < len {
+                if let Instruction::Pop { count: c } = &code[j] {
+                    // don't merge across a jump target
+                    if targets[j] {
+                        break;
+                    }
+                    total += c;
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            let span = j - i;
+            // if start is target, don't merge either (jump to start should only pop its own
+            // count)
+            let has_target_in_span = (i..j).any(|k| targets[k]);
+            if has_target_in_span && span > 1 {
+                // emit individually
+                old_to_new[i] = new_code.len();
+                new_code.push(code[i].clone());
+                new_locs.push(locs[i].clone());
+                i += 1;
+                continue;
+            }
+            if span > 1 {
+                changed = true;
+            }
+            if total == 0 {
+                for k in i..j {
+                    old_to_new[k] = new_code.len();
+                }
+                changed = true;
+                i = j;
+                continue;
+            }
+            if span > 1 {
+                for k in i..j {
+                    old_to_new[k] = new_code.len();
+                }
+                new_code.push(Instruction::Pop { count: total });
+                new_locs.push(locs[i].clone());
+                i = j;
+                continue;
+            }
+            // single Pop with 0 already handled; else keep
+            if total == 0 {
+                for k in i..j {
+                    old_to_new[k] = new_code.len();
+                }
+                i = j;
+                continue;
+            }
+        }
+        // Dead Constant; Pop 1 - only if neither is a jump target
+        if i + 1 < len && !targets[i] && !targets[i + 1] {
+            if let Instruction::Constant { .. } = &code[i]
+                && let Instruction::Pop { count: 1 } = &code[i + 1]
+            {
+                old_to_new[i] = new_code.len();
+                old_to_new[i + 1] = new_code.len();
+                changed = true;
+                i += 2;
+                continue;
+            }
+        }
+        // Pop 0 -> delete
+        if let Instruction::Pop { count: 0 } = &code[i] {
+            old_to_new[i] = new_code.len();
+            changed = true;
+            i += 1;
+            continue;
+        }
+        old_to_new[i] = new_code.len();
+        new_code.push(code[i].clone());
+        new_locs.push(locs[i].clone());
+        i += 1;
+    }
+    if !changed {
+        return (chunk, false);
+    }
+    for inst in &mut new_code {
+        remap_offsets(inst, &old_to_new);
+    }
+    (
+        Chunk {
+            code: Code::from(new_code),
+            locations: new_locs,
+        },
+        true,
+    )
 }

@@ -181,6 +181,14 @@ impl Compiler {
         &mut self,
         if_stmt: &IfStatement,
     ) -> Result<(), CompileError> {
+        if let Some(truthy) = self.try_fold_truthy(&if_stmt.base_if.condition) {
+            if truthy {
+                self.compile_block(&if_stmt.base_if.block)?;
+            } else if let Some(ref else_block) = if_stmt.else_block {
+                self.compile_block(else_block)?;
+            }
+            return Ok(());
+        }
         let mut end_jumps = Vec::new();
 
         // If branch
@@ -225,6 +233,11 @@ impl Compiler {
     }
 
     pub(crate) fn compile_while(&mut self, w: &While) -> Result<(), CompileError> {
+        if let Some(truthy) = self.try_fold_truthy(&w.condition)
+            && !truthy
+        {
+            return Ok(());
+        }
         let loop_start = self.current_chunk().code.len();
         self.push_loop_context();
 
@@ -356,14 +369,14 @@ impl Compiler {
         let limit_idx = self.add_mutable_local("__limit__");
         self.set_local_aliased("__limit__", true);
 
-        if let Some(ref step_expr) = rfl.step {
+        let step_idx = if let Some(ref step_expr) = rfl.step {
             self.compile_expression(step_expr)?;
+            let idx = self.add_mutable_local("__step__");
+            self.set_local_aliased("__step__", true);
+            Some(idx)
         } else {
-            let one_idx = self.make_constant(HeapData::Primitive(Primitive::Integer(1)));
-            self.emit(Instruction::Constant { index: one_idx });
-        }
-        let step_idx = self.add_mutable_local("__step__");
-        self.set_local_aliased("__step__", true);
+            None
+        };
 
         let for_idx = self.current_chunk().code.len();
         self.push_loop_context();
@@ -373,7 +386,7 @@ impl Compiler {
             limit_index: limit_idx,
             body_offset: CodeOffset(0),
             inclusive: matches!(rfl.range_type, RangeOperator::Inclusive),
-            step_index: Some(step_idx),
+            step_index: step_idx,
         });
 
         let exit_jump_idx = self.current_chunk().code.len();
@@ -797,6 +810,26 @@ impl Compiler {
     }
 
     pub(crate) fn compile_logical(&mut self, le: &LogicalExpression) -> Result<(), CompileError> {
+        if let Some(truthy) = self.try_fold_truthy(&le.lhs) {
+            match le.op {
+                LogicalOperator::And => {
+                    if !truthy {
+                        self.compile_expression(&le.lhs)?;
+                        return Ok(());
+                    }
+                    self.compile_expression(&le.rhs)?;
+                    return Ok(());
+                },
+                LogicalOperator::Or => {
+                    if truthy {
+                        self.compile_expression(&le.lhs)?;
+                        return Ok(());
+                    }
+                    self.compile_expression(&le.rhs)?;
+                    return Ok(());
+                },
+            }
+        }
         self.compile_expression(&le.lhs)?;
 
         match le.op {
@@ -889,6 +922,14 @@ impl Compiler {
     }
 
     pub(crate) fn compile_if_expr(&mut self, ife: &IfExpression) -> Result<(), CompileError> {
+        if let Some(truthy) = self.try_fold_truthy(&ife.base_if.condition) {
+            if truthy {
+                self.compile_block(&ife.base_if.block)?;
+            } else {
+                self.compile_block(&ife.else_block)?;
+            }
+            return Ok(());
+        }
         self.compile_expression(&ife.base_if.condition)?;
         let else_jump = self.current_chunk().code.len();
         self.emit(Instruction::JumpIf {
