@@ -288,24 +288,7 @@ fn propagate_constants(mut chunk: Chunk, arity: u32) -> (Chunk, bool) {
         let Some(in_stack) = in_stacks.get(bi).expect("bi is a valid block index") else {
             continue;
         };
-        let mut stack = in_stack.clone();
-        for inst in chunk
-            .code
-            .as_mut_slice()
-            .get_mut(block.start..block.end)
-            .expect("block range is within the code array")
-        {
-            if let Instruction::GetLocal { index } = inst {
-                let known = stack.get_local(*index);
-                if let Some(k) = known {
-                    changed = true;
-                    *inst = Instruction::Constant { index: k };
-                }
-                stack.push(known);
-            } else {
-                transfer_instruction(inst, &mut stack);
-            }
-        }
+        changed |= rewrite_block(&mut chunk, block, in_stack);
     }
 
     (chunk, changed)
@@ -351,6 +334,29 @@ fn build_blocks(code: &[Instruction]) -> Vec<Block> {
     }
     blocks.push(Block { start, end: len });
     blocks
+}
+
+fn rewrite_block(chunk: &mut Chunk, block: &Block, in_stack: &AbstractStack) -> bool {
+    let mut changed = false;
+    let mut stack = in_stack.clone();
+    for inst in chunk
+        .code
+        .as_mut_slice()
+        .get_mut(block.start..block.end)
+        .expect("block range is within the code array")
+    {
+        if let Instruction::GetLocal { index } = inst {
+            let known = stack.get_local(*index);
+            if let Some(k) = known {
+                changed = true;
+                *inst = Instruction::Constant { index: k };
+            }
+            stack.push(known);
+        } else {
+            transfer_instruction(inst, &mut stack);
+        }
+    }
+    changed
 }
 
 fn merge_stack(dst: &mut AbstractStack, src: &AbstractStack) -> bool {
@@ -575,8 +581,7 @@ fn fold_constants(chunk: &Chunk, pool: &mut ConstantPool) -> (Chunk, bool) {
 
     let mut i = 0;
     while i < len {
-        let fold = fold_window(chunk.code.as_slice(), i, pool);
-        if let Some((data, count)) = fold {
+        if let Some((data, count)) = fold_window(chunk.code.as_slice(), i, pool) {
             changed = true;
             let idx = add_constant(pool, data);
             new_code.push(Instruction::Constant { index: idx });
@@ -594,25 +599,25 @@ fn fold_constants(chunk: &Chunk, pool: &mut ConstantPool) -> (Chunk, bool) {
                     .expect("folded window is within the code array") = new_idx;
             }
             i += count;
-        } else {
-            *old_to_new.get_mut(i).expect("i is within the code array") = new_code.len();
-            new_code.push(
-                chunk
-                    .code
-                    .as_slice()
-                    .get(i)
-                    .expect("i is within the code array")
-                    .clone(),
-            );
-            new_locations.push(
-                chunk
-                    .locations
-                    .get(i)
-                    .expect("i is within the code array")
-                    .clone(),
-            );
-            i += 1;
+            continue;
         }
+        *old_to_new.get_mut(i).expect("i is within the code array") = new_code.len();
+        new_code.push(
+            chunk
+                .code
+                .as_slice()
+                .get(i)
+                .expect("i is within the code array")
+                .clone(),
+        );
+        new_locations.push(
+            chunk
+                .locations
+                .get(i)
+                .expect("i is within the code array")
+                .clone(),
+        );
+        i += 1;
     }
 
     for inst in &mut new_code {
