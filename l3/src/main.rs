@@ -14,6 +14,10 @@ use l3_vm::BytecodeVM;
 
 mod cli;
 use cli::Cli;
+use mimalloc::MiMalloc;
+
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
 
 struct Debug {
     lexer: bool,
