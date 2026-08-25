@@ -108,9 +108,9 @@ impl<'a> BytecodeVM<'a> {
         }
 
         let frame = CallFrame {
-            chunk_id: ChunkId(0),
-            ip: CodeOffset(0),
-            frame_pointer: StackIndex(0),
+            chunk_id: idx(0),
+            ip: idx(0),
+            frame_pointer: idx(0),
             closure_info: None,
             call_site: None,
             upvalues: Rc::default(),
@@ -184,7 +184,7 @@ impl<'a> BytecodeVM<'a> {
                 let instruction = slice_get(code, ip.as_index());
                 // Advance first so that jumps set `ip` directly to their target.
                 debug_println!(debug, "  IP={} {:?}", ip, instruction);
-                ip.0 += 1;
+                ip = idx(ip.as_index() + 1);
 
                 // The frame's `ip` is only synced here (on error) and in the
                 // Call/Return handlers, so the hot dispatch loop avoids a
@@ -480,7 +480,7 @@ impl<'a> BytecodeVM<'a> {
                         // stack = …… base arg1 arg2 arg3 end
                         if let Some(base) = self.stack.len().checked_sub(*arg_count + 1) {
                             let frame_count = self.frames.len();
-                            let call_site = (chunk_id, CodeOffset(ip.0 - 1));
+                            let call_site = (chunk_id, idx(ip.as_index() - 1));
                             self.frames
                                 .last_mut()
                                 .expect("execution continues only while a frame exists")
@@ -583,11 +583,11 @@ impl<'a> BytecodeVM<'a> {
                         if len < argc {
                             Err(RuntimeError::generic("stack underflow"))
                         } else {
-                            let start = StackIndex((len - argc) as u32);
+                            let start = idx(len - argc);
                             // Clone args to avoid borrowing `stack` across `heap` mutable borrow.
                             let args: Vec<StackValue> = self
                                 .stack
-                                .get_range(start, StackIndex(*arg_count))
+                                .get_range(start, idx(*arg_count))
                                 .expect("stack underflow")
                                 .to_vec();
                             let body = &self.builtin_bodies[builtin.as_usize()];
@@ -653,9 +653,10 @@ impl<'a> BytecodeVM<'a> {
                                                     })
                                                     .entry(index as usize)
                                                     .or_insert_with(|| {
-                                                        let captured = self
-                                                            .stack
-                                                            .get_local(fp, LocalIndex(index));
+                                                        let captured = self.stack.get_local(
+                                                            fp,
+                                                            idx::<LocalIndex>(index),
+                                                        );
                                                         Rc::new(RefCell::new(UpvalueCell::new(
                                                             captured,
                                                         )))
@@ -719,7 +720,7 @@ impl<'a> BytecodeVM<'a> {
                     self.frames
                         .last_mut()
                         .expect("execution continues only while a frame exists")
-                        .ip = CodeOffset(ip.0 - 1);
+                        .ip = idx(ip.as_index() - 1);
                     return Err(e);
                 }
             }
@@ -776,7 +777,7 @@ impl<'a> BytecodeVM<'a> {
         &mut self,
         func_sv: StackValue,
         base: StackIndex,
-        arg_count: u32,
+        arg_count: usize,
         keep_return_value: bool,
         call_site: (ChunkId, CodeOffset),
     ) -> RuntimeResult<StackValue> {
@@ -786,7 +787,7 @@ impl<'a> BytecodeVM<'a> {
         };
 
         let args_base = base + 1;
-        let Some(args) = self.stack.get_range(args_base, StackIndex(arg_count)) else {
+        let Some(args) = self.stack.get_range(args_base, idx(arg_count)) else {
             return Err(RuntimeError::generic("stack underflow"));
         };
 
@@ -812,7 +813,7 @@ impl<'a> BytecodeVM<'a> {
             return Err(RuntimeError::type_error("cannot call non-function"));
         };
 
-        let total_args = bc.curried_args.len() as u32 + arg_count;
+        let total_args = bc.curried_args.len() as usize + arg_count;
         if total_args > bc.arity {
             return Err(RuntimeError::type_error("too many arguments"));
         }
@@ -835,8 +836,8 @@ impl<'a> BytecodeVM<'a> {
         }
 
         let new_frame = CallFrame {
-            chunk_id: ChunkId(bc.id),
-            ip: CodeOffset(0),
+            chunk_id: idx(bc.id),
+            ip: idx(0),
             frame_pointer,
             closure_info: Some((bc.name.clone(), func_sv)),
             call_site: Some(call_site),

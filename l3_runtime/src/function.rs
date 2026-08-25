@@ -37,8 +37,8 @@ impl fmt::Debug for BuiltinFunction {
 
 #[derive(Debug, Clone)]
 pub struct BytecodeFunction {
-    pub id: u32,
-    pub arity: u32,
+    pub id: usize,
+    pub arity: usize,
     pub name: Rc<str>,
     pub curried_args: Vec<StackValue>,
     pub captured_upvalues: Rc<Box<[Rc<RefCell<UpvalueCell>>]>>,

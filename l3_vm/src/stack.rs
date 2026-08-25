@@ -1,7 +1,7 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc, slice::Iter};
 
 use foldhash::fast::FixedState;
-use l3_bytecode::{ChunkId, CodeOffset, LocalIndex, StackIndex};
+use l3_bytecode::{ChunkId, CodeOffset, LocalIndex, StackIndex, idx};
 use l3_runtime::{StackValue, UpvalueCell};
 
 pub struct VmStack {
@@ -53,8 +53,8 @@ impl VmStack {
         self.values.truncate(len.as_index());
     }
 
-    pub(crate) const fn len(&self) -> StackIndex {
-        StackIndex(self.values.len() as u32)
+    pub(crate) fn len(&self) -> StackIndex {
+        idx(self.values.len())
     }
 
     pub(crate) fn get(&self, index: StackIndex) -> Option<&StackValue> {

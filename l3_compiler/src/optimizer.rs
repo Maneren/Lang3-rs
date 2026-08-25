@@ -50,7 +50,7 @@ impl Optimizer {
 /// Number of parameters of each chunk. Function chunks store their params in
 /// the first `arity` stack slots of the frame, so the abstract stack must
 /// reserve that many unknown entries at the bottom.
-fn chunk_arities(program: &ProgramBytecode) -> Vec<u32> {
+fn chunk_arities(program: &ProgramBytecode) -> Vec<usize> {
     let mut arities = vec![0; program.chunks.len().as_index()];
     for data in &program.constants {
         if let HeapData::Function(Function::Bytecode(bc)) = data
@@ -62,7 +62,7 @@ fn chunk_arities(program: &ProgramBytecode) -> Vec<u32> {
     arities
 }
 
-fn optimize_chunk(chunk: Chunk, pool: &mut ConstantPool, arity: u32) -> (Chunk, bool) {
+fn optimize_chunk(chunk: Chunk, pool: &mut ConstantPool, arity: usize) -> (Chunk, bool) {
     let mut changed = false;
     let (chunk, c) = remove_dead_code(chunk);
     changed |= c;
@@ -180,7 +180,7 @@ type AbstractValue = Option<ConstantIndex>;
 struct AbstractStack(Vec<AbstractValue>);
 
 impl AbstractStack {
-    fn with_unknowns(len: u32) -> Self {
+    fn with_unknowns(len: usize) -> Self {
         Self(vec![None; len as usize])
     }
 
@@ -231,7 +231,7 @@ struct Block {
     end: usize,
 }
 
-fn propagate_constants(mut chunk: Chunk, arity: u32) -> (Chunk, bool) {
+fn propagate_constants(mut chunk: Chunk, arity: usize) -> (Chunk, bool) {
     let blocks = build_blocks(chunk.code.as_slice());
     let n = blocks.len();
     let mut index_to_block = vec![0; chunk.code.len().as_index()];

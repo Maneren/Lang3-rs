@@ -3,7 +3,7 @@ use std::{
     ops::{Add, Sub},
 };
 
-use nonmax::NonMaxU32;
+use nonmax::NonMaxUsize;
 
 /// Convert a `usize` index to the typed index stored in bytecode. The target
 /// type is inferred from the use site.
@@ -24,18 +24,22 @@ where
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct StackIndex(pub u32);
+pub struct StackIndex(pub NonMaxUsize);
 
 impl StackIndex {
     #[inline]
     #[must_use]
     pub const fn as_index(&self) -> usize {
-        self.0 as usize
+        self.0.get()
     }
 
     #[inline]
-    pub fn checked_sub(self, rhs: u32) -> Option<Self> {
-        self.0.checked_sub(rhs).map(Self)
+    pub fn checked_sub(self, rhs: usize) -> Option<Self> {
+        self.0
+            .get()
+            .checked_sub(rhs)
+            .and_then(NonMaxUsize::new)
+            .map(Self)
     }
 }
 
@@ -43,23 +47,29 @@ impl TryFrom<usize> for StackIndex {
     type Error = ();
 
     fn try_from(value: usize) -> Result<Self, Self::Error> {
-        u32::try_from(value).map_or(Err(()), |v| Ok(Self(v)))
+        NonMaxUsize::new(value).ok_or(()).map(Self)
     }
 }
 
-impl Add<u32> for StackIndex {
+impl Add<usize> for StackIndex {
     type Output = Self;
 
-    fn add(self, rhs: u32) -> Self::Output {
-        Self(self.0 + rhs)
+    fn add(self, rhs: usize) -> Self::Output {
+        Self(
+            NonMaxUsize::new(self.0.get() + rhs)
+                .expect("StackIndex overflow or sentinel collision"),
+        )
     }
 }
 
-impl Sub<u32> for StackIndex {
+impl Sub<usize> for StackIndex {
     type Output = Self;
 
-    fn sub(self, rhs: u32) -> Self::Output {
-        Self(self.0 - rhs)
+    fn sub(self, rhs: usize) -> Self::Output {
+        Self(
+            NonMaxUsize::new(self.0.get() - rhs)
+                .expect("StackIndex underflow or sentinel collision"),
+        )
     }
 }
 
@@ -67,24 +77,27 @@ impl Add<LocalIndex> for StackIndex {
     type Output = Self;
 
     fn add(self, rhs: LocalIndex) -> Self::Output {
-        Self(self.0 + rhs.0)
+        Self(
+            NonMaxUsize::new(self.0.get() + rhs.0.get())
+                .expect("StackIndex overflow or sentinel collision"),
+        )
     }
 }
 
 impl Display for StackIndex {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
+        write!(f, "{}", self.0.get())
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct ConstantIndex(pub u32);
+pub struct ConstantIndex(pub NonMaxUsize);
 
 impl ConstantIndex {
     #[inline]
     #[must_use]
     pub const fn as_index(&self) -> usize {
-        self.0 as usize
+        self.0.get()
     }
 }
 
@@ -92,24 +105,24 @@ impl TryFrom<usize> for ConstantIndex {
     type Error = ();
 
     fn try_from(value: usize) -> Result<Self, Self::Error> {
-        u32::try_from(value).map_or(Err(()), |v| Ok(Self(v)))
+        NonMaxUsize::new(value).ok_or(()).map(Self)
     }
 }
 
 impl Display for ConstantIndex {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
+        write!(f, "{}", self.0.get())
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct LocalIndex(pub u32);
+pub struct LocalIndex(pub NonMaxUsize);
 
 impl LocalIndex {
     #[inline]
     #[must_use]
     pub const fn as_index(&self) -> usize {
-        self.0 as usize
+        self.0.get()
     }
 }
 
@@ -117,7 +130,7 @@ impl TryFrom<usize> for LocalIndex {
     type Error = ();
 
     fn try_from(value: usize) -> Result<Self, Self::Error> {
-        u32::try_from(value).map_or(Err(()), |v| Ok(Self(v)))
+        NonMaxUsize::new(value).ok_or(()).map(Self)
     }
 }
 
@@ -125,24 +138,27 @@ impl Sub for LocalIndex {
     type Output = Self;
 
     fn sub(self, rhs: Self) -> Self::Output {
-        Self(self.0 - rhs.0)
+        Self(
+            NonMaxUsize::new(self.0.get() - rhs.0.get())
+                .expect("LocalIndex underflow or sentinel collision"),
+        )
     }
 }
 
 impl Display for LocalIndex {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
+        write!(f, "{}", self.0.get())
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct UpvalueIndex(pub u32);
+pub struct UpvalueIndex(pub NonMaxUsize);
 
 impl UpvalueIndex {
     #[inline]
     #[must_use]
     pub const fn as_index(&self) -> usize {
-        self.0 as usize
+        self.0.get()
     }
 }
 
@@ -150,24 +166,24 @@ impl TryFrom<usize> for UpvalueIndex {
     type Error = ();
 
     fn try_from(value: usize) -> Result<Self, Self::Error> {
-        u32::try_from(value).map_or(Err(()), |v| Ok(Self(v)))
+        NonMaxUsize::new(value).ok_or(()).map(Self)
     }
 }
 
 impl Display for UpvalueIndex {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
+        write!(f, "{}", self.0.get())
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct ChunkId(pub u32);
+pub struct ChunkId(pub NonMaxUsize);
 
 impl ChunkId {
     #[inline]
     #[must_use]
     pub const fn as_index(&self) -> usize {
-        self.0 as usize
+        self.0.get()
     }
 }
 
@@ -175,24 +191,24 @@ impl TryFrom<usize> for ChunkId {
     type Error = ();
 
     fn try_from(value: usize) -> Result<Self, Self::Error> {
-        u32::try_from(value).map_or(Err(()), |v| Ok(Self(v)))
+        NonMaxUsize::new(value).ok_or(()).map(Self)
     }
 }
 
 impl Display for ChunkId {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
+        write!(f, "{}", self.0.get())
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct CodeOffset(pub u32);
+pub struct CodeOffset(pub NonMaxUsize);
 
 impl CodeOffset {
     #[inline]
     #[must_use]
     pub const fn as_index(&self) -> usize {
-        self.0 as usize
+        self.0.get()
     }
 }
 
@@ -200,35 +216,34 @@ impl TryFrom<usize> for CodeOffset {
     type Error = ();
 
     fn try_from(value: usize) -> Result<Self, Self::Error> {
-        u32::try_from(value).map_or(Err(()), |v| Ok(Self(v)))
+        NonMaxUsize::new(value).ok_or(()).map(Self)
     }
 }
 
 impl Display for CodeOffset {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
+        write!(f, "{}", self.0.get())
     }
 }
 
 // ---------------------------------------------------------------------------
-// Sentinel-based optional indices (u32::MAX == None)
+// Sentinel-based optional indices (usize::MAX == None)
 // ---------------------------------------------------------------------------
 //
-// These are 4-byte niche-optimized replacements for `Option<Index>` (which is
-// 8 bytes because the inner `u32` has no niche). The `nonmax` crate is used
-// as the sentinel implementation: `NonMaxU32` cannot hold `u32::MAX`, so
-// `Option<NonMaxU32>` is 4 bytes. We expose typed wrappers for ergonomics
-// and to keep `LocalIndex` itself as a plain `u32` (preserving existing call
-// sites and `idx()`).
+// These are niche-optimized replacements for `Option<Index>` using a sentinel
+// value. The `nonmax` crate's `NonMaxUsize` cannot hold `usize::MAX`, so
+// `Option<NonMaxUsize>` is niche-optimized, but our typed wrappers preserve
+// ergonomics and avoid Option's discriminant overhead at the bytecode level
+// while keeping the inner index as `NonMaxUsize`.
 
 macro_rules! define_optional {
     ($opt_name:ident, $inner:ident) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         #[repr(transparent)]
-        pub struct $opt_name(pub u32);
+        pub struct $opt_name(pub usize);
 
         impl $opt_name {
-            pub const NONE: Self = Self(u32::MAX);
+            pub const NONE: Self = Self(usize::MAX);
 
             #[inline]
             #[must_use]
@@ -240,16 +255,16 @@ macro_rules! define_optional {
             #[must_use]
             pub fn some(idx: $inner) -> Self {
                 debug_assert!(
-                    idx.0 != u32::MAX,
-                    "index value u32::MAX is reserved for None"
+                    idx.0.get() != usize::MAX,
+                    "index value usize::MAX is reserved for None"
                 );
-                Self(idx.0)
+                Self(idx.0.get())
             }
 
             #[inline]
             #[must_use]
             pub const fn is_none(self) -> bool {
-                self.0 == u32::MAX
+                self.0 == usize::MAX
             }
 
             #[inline]
@@ -264,7 +279,9 @@ macro_rules! define_optional {
                 if self.is_none() {
                     None
                 } else {
-                    Some($inner(self.0))
+                    Some($inner(
+                        NonMaxUsize::new(self.0).expect("optional inner value is not sentinel"),
+                    ))
                 }
             }
 
@@ -295,11 +312,11 @@ macro_rules! define_optional {
                 self.into_option().unwrap_or(default)
             }
 
-            /// View as `Option<NonMaxU32>` for niche verification.
+            /// View as `Option<NonMaxUsize>` for niche verification.
             #[inline]
             #[must_use]
-            pub fn as_nonmax(self) -> Option<NonMaxU32> {
-                NonMaxU32::new(self.0)
+            pub fn as_nonmax(self) -> Option<NonMaxUsize> {
+                NonMaxUsize::new(self.0)
             }
         }
 
@@ -324,7 +341,7 @@ macro_rules! define_optional {
         impl Display for $opt_name {
             fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
                 if let Some(v) = self.into_option() {
-                    write!(f, "{}", v.0)
+                    write!(f, "{}", v.0.get())
                 } else {
                     write!(f, "none")
                 }
@@ -335,7 +352,7 @@ macro_rules! define_optional {
             type Error = ();
 
             fn try_from(value: usize) -> Result<Self, Self::Error> {
-                if value == u32::MAX as usize {
+                if value == usize::MAX as usize {
                     Ok(Self::NONE)
                 } else {
                     Ok(Self::some(<$inner>::try_from(value)?))
@@ -357,34 +374,51 @@ mod sentinel_tests {
     use super::*;
 
     #[test]
-    fn optional_local_is_four_bytes() {
-        assert_eq!(std::mem::size_of::<OptionalLocalIndex>(), 4);
-        assert_eq!(std::mem::size_of::<Option<LocalIndex>>(), 8);
+    fn optional_local_is_niche_optimized() {
+        // With NonMaxUsize, Optional wrapper stores raw usize sentinel (size == usize)
+        // and Option<LocalIndex> is niche-optimized to same size as LocalIndex (which
+        // wraps NonMaxUsize). Both should be pointer-sized.
+        assert_eq!(
+            std::mem::size_of::<OptionalLocalIndex>(),
+            std::mem::size_of::<usize>()
+        );
+        assert_eq!(
+            std::mem::size_of::<Option<LocalIndex>>(),
+            std::mem::size_of::<LocalIndex>()
+        );
+        assert_eq!(
+            std::mem::size_of::<LocalIndex>(),
+            std::mem::size_of::<usize>()
+        );
     }
 
     #[test]
     fn sentinel_roundtrip() {
-        let some = OptionalLocalIndex::some(LocalIndex(42));
-        assert_eq!(some.into_option(), Some(LocalIndex(42)));
+        let some = OptionalLocalIndex::some(idx(42));
+        assert_eq!(some.into_option(), Some(idx(42)));
         assert_eq!(OptionalLocalIndex::none().into_option(), None);
         assert_eq!(
             OptionalLocalIndex::from_option(None),
             OptionalLocalIndex::none()
         );
         assert_eq!(
-            OptionalLocalIndex::from_option(Some(LocalIndex(1))),
-            OptionalLocalIndex::some(LocalIndex(1))
+            OptionalLocalIndex::from_option(Some(idx(1))),
+            OptionalLocalIndex::some(idx(1))
         );
     }
 
     #[test]
     fn nonmax_niche_matches_sentinel() {
-        // Verify our sentinel matches `nonmax`'s niche: `Option<NonMaxU32>` is 4 bytes.
-        assert_eq!(std::mem::size_of::<Option<NonMaxU32>>(), 4);
+        // Verify our sentinel matches `nonmax`'s niche: `Option<NonMaxUsize>` is
+        // niche-optimized to size_of::<usize>().
+        assert_eq!(
+            std::mem::size_of::<Option<NonMaxUsize>>(),
+            std::mem::size_of::<usize>()
+        );
         assert_eq!(OptionalLocalIndex::none().as_nonmax(), None);
         assert_eq!(
-            OptionalLocalIndex::some(LocalIndex(0)).as_nonmax(),
-            NonMaxU32::new(0)
+            OptionalLocalIndex::some(idx(0)).as_nonmax(),
+            NonMaxUsize::new(0)
         );
     }
 }

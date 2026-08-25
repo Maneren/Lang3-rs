@@ -7,7 +7,7 @@ use l3_ast::{
     Mutability, NameAssignment, NamedFunction, OperatorAssignment, RangeForLoop, RangeOperator,
     Statement, UnaryExpression, UnaryOperator, Variable, While,
 };
-use l3_bytecode::{ChunkId, CodeOffset, Instruction, OptionalLocalIndex, Upvalues, idx};
+use l3_bytecode::{ChunkId, Instruction, OptionalLocalIndex, Upvalues, idx};
 use l3_location::Location;
 use l3_runtime::{BuiltinId, BytecodeFunction, Function, HeapData, Primitive};
 
@@ -148,7 +148,7 @@ impl Compiler {
         let (chunk_id, upvalues) = self.compile_function_body(&nf.body)?;
 
         let func_data = HeapData::Function(Function::Bytecode(Box::new(BytecodeFunction {
-            id: chunk_id.0,
+            id: chunk_id.as_index(),
             name: Rc::from(nf.name.name.clone()),
             arity: idx(arity),
             curried_args: Vec::new(),
@@ -195,7 +195,7 @@ impl Compiler {
         self.compile_expression(&if_stmt.base_if.condition)?;
         let else_jump = self.current_chunk().code.len();
         self.emit(Instruction::JumpIf {
-            offset: CodeOffset(0),
+            offset: idx(0),
             expected: false,
             keep_stay: true,
             keep_jump: false,
@@ -204,9 +204,7 @@ impl Compiler {
 
         self.compile_block(&if_stmt.base_if.block)?;
         let end_jump = self.current_chunk().code.len();
-        self.emit(Instruction::Jump {
-            offset: CodeOffset(0),
-        });
+        self.emit(Instruction::Jump { offset: idx(0) });
         end_jumps.push(end_jump);
 
         // Patch the else jump
@@ -244,7 +242,7 @@ impl Compiler {
         self.compile_expression(&w.condition)?;
         let exit_jump = self.current_chunk().code.len();
         self.emit(Instruction::JumpIf {
-            offset: CodeOffset(0),
+            offset: idx(0),
             expected: false,
             keep_stay: true,
             keep_jump: false,
@@ -307,7 +305,7 @@ impl Compiler {
         self.emit(Instruction::Less { keep_rhs: false });
         let exit_jump = self.current_chunk().code.len();
         self.emit(Instruction::JumpIf {
-            offset: CodeOffset(0),
+            offset: idx(0),
             expected: false,
             keep_stay: false,
             keep_jump: false,
@@ -384,15 +382,13 @@ impl Compiler {
         self.emit(Instruction::ForLoop {
             control_index: control_idx,
             limit_index: limit_idx,
-            body_offset: CodeOffset(0),
+            body_offset: idx(0),
             inclusive: matches!(rfl.range_type, RangeOperator::Inclusive),
             step_index: step_idx,
         });
 
         let exit_jump_idx = self.current_chunk().code.len();
-        self.emit(Instruction::Jump {
-            offset: CodeOffset(0),
-        });
+        self.emit(Instruction::Jump { offset: idx(0) });
 
         let body_start = self.current_chunk().code.len();
         self.compile_block(&rfl.body)?;
@@ -656,16 +652,14 @@ impl Compiler {
         {
             let lc = &self.loop_contexts[lc_pos];
             let body_locals = context.locals.len() - lc.body_locals_snapshot;
-            if body_locals.0 > 0 {
+            if body_locals.as_index() > 0 {
                 self.emit(Instruction::Pop {
-                    count: body_locals.0,
+                    count: body_locals.as_index(),
                 });
             }
         }
         let jump = self.current_chunk().code.len();
-        self.emit(Instruction::Jump {
-            offset: CodeOffset(0),
-        });
+        self.emit(Instruction::Jump { offset: idx(0) });
         let lc = &mut self.loop_contexts[lc_pos];
         match keyword {
             ControlFlow::Break(()) => lc.break_jumps.push(jump),
@@ -836,7 +830,7 @@ impl Compiler {
                 // Short-circuit: if lhs is falsy, keep it as result and jump past rhs
                 let jump = self.current_chunk().code.len();
                 self.emit(Instruction::JumpIf {
-                    offset: CodeOffset(0),
+                    offset: idx(0),
                     expected: false,
                     keep_stay: false,
                     keep_jump: true,
@@ -853,7 +847,7 @@ impl Compiler {
                 // Short-circuit: if lhs is truthy, keep it as result and jump past rhs
                 let jump = self.current_chunk().code.len();
                 self.emit(Instruction::JumpIf {
-                    offset: CodeOffset(0),
+                    offset: idx(0),
                     expected: true,
                     keep_stay: false,
                     keep_jump: true,
@@ -886,7 +880,7 @@ impl Compiler {
             if !is_last {
                 let jump = self.current_chunk().code.len();
                 self.emit(Instruction::JumpIf {
-                    offset: CodeOffset(0),
+                    offset: idx(0),
                     expected: false,
                     keep_stay: false,
                     keep_jump: true,
@@ -896,9 +890,7 @@ impl Compiler {
         }
 
         let end_jump = self.current_chunk().code.len();
-        self.emit(Instruction::Jump {
-            offset: CodeOffset(0),
-        });
+        self.emit(Instruction::Jump { offset: idx(0) });
 
         let cleanup = self.current_chunk().code.len();
         for jump in &false_jumps {
@@ -932,7 +924,7 @@ impl Compiler {
         self.compile_expression(&ife.base_if.condition)?;
         let else_jump = self.current_chunk().code.len();
         self.emit(Instruction::JumpIf {
-            offset: CodeOffset(0),
+            offset: idx(0),
             expected: false,
             keep_stay: true,
             keep_jump: false,
@@ -941,9 +933,7 @@ impl Compiler {
 
         self.compile_block(&ife.base_if.block)?;
         let end_jump = self.current_chunk().code.len();
-        self.emit(Instruction::Jump {
-            offset: CodeOffset(0),
-        });
+        self.emit(Instruction::Jump { offset: idx(0) });
 
         let else_patch = self.current_chunk().code.len();
         if let Some(Instruction::JumpIf { offset, .. }) =
@@ -970,7 +960,7 @@ impl Compiler {
         let (chunk_id, upvalues) = self.compile_function_body(&af.body)?;
 
         let func_data = HeapData::Function(Function::Bytecode(Box::new(BytecodeFunction {
-            id: chunk_id.0,
+            id: chunk_id.as_index(),
             name: Rc::from(name),
             arity: idx(arity),
             curried_args: Vec::new(),

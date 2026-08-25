@@ -177,7 +177,7 @@ impl Compiler {
                 (existing.is_local
                     && outer
                         .locals
-                        .get(LocalIndex(existing.index))
+                        .get(idx(existing.index))
                         .is_some_and(|l| l.name == name))
                 .then_some(j)
             }) {

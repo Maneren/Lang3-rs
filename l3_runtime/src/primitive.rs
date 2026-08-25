@@ -180,7 +180,7 @@ impl Neg for Primitive {
 /// Error returned by `Primitive::pow`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowError {
-    /// The integer exponent does not fit a non-negative `u32`.
+    /// The integer exponent does not fit a non-negative `usize`.
     ExponentTooLarge(i64),
     /// The operand pair has no `^` semantics.
     Unsupported,
@@ -194,7 +194,10 @@ impl Primitive {
         match (self, rhs) {
             (Self::Integer(base), Self::Integer(exp)) => {
                 if exp < 0 {
-                    Ok(Self::Double((base as f64).powi(exp as i32)))
+                    let Ok(exp_i32) = i32::try_from(exp) else {
+                        return Err(PowError::ExponentTooLarge(exp));
+                    };
+                    Ok(Self::Double((base as f64).powi(exp_i32)))
                 } else {
                     let Ok(exp) = u32::try_from(exp) else {
                         return Err(PowError::ExponentTooLarge(exp));
