@@ -61,8 +61,8 @@ impl VmStack {
         self.values.get(index.as_index())
     }
 
-    pub(crate) fn drain_from(&mut self, from: StackIndex) -> Vec<StackValue> {
-        self.values.drain(from.as_index()..).collect()
+    pub(crate) fn drain_from(&mut self, from: StackIndex) -> impl Iterator<Item = StackValue> {
+        self.values.drain(from.as_index()..)
     }
 
     pub(crate) fn get_range(&self, from: StackIndex, count: StackIndex) -> Option<&[StackValue]> {

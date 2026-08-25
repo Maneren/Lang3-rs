@@ -514,7 +514,7 @@ impl<'a> BytecodeVM<'a> {
                     Instruction::MakeArray { count } => {
                         debug_println!(debug, "    MAKE_ARRAY {}", count);
                         if let Some(start) = self.stack.len().checked_sub(*count) {
-                            let elements = self.stack.drain_from(start);
+                            let elements = self.stack.drain_from(start).collect();
                             let sv = self.heap.alloc_vector(elements);
                             self.stack.push(sv);
                             self.maybe_gc();
