@@ -579,11 +579,10 @@ impl<'a> BytecodeVM<'a> {
                             keep_return_value
                         );
                         let len = self.stack.len().as_index();
-                        let argc = *arg_count as usize;
-                        if len < argc {
+                        if len < *arg_count {
                             Err(RuntimeError::generic("stack underflow"))
                         } else {
-                            let start = idx(len - argc);
+                            let start = idx(len - *arg_count);
                             // Clone args to avoid borrowing `stack` across `heap` mutable borrow.
                             let args: Vec<StackValue> = self
                                 .stack
