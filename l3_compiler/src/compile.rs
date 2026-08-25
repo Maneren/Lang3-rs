@@ -7,7 +7,7 @@ use l3_ast::{
     Mutability, NameAssignment, NamedFunction, OperatorAssignment, RangeForLoop, RangeOperator,
     Statement, UnaryExpression, UnaryOperator, Variable, While,
 };
-use l3_bytecode::{ChunkId, CodeOffset, Instruction, Upvalues, idx};
+use l3_bytecode::{ChunkId, CodeOffset, Instruction, OptionalLocalIndex, Upvalues, idx};
 use l3_location::Location;
 use l3_runtime::{BuiltinId, BytecodeFunction, Function, HeapData, Primitive};
 
@@ -161,7 +161,7 @@ impl Compiler {
         } else {
             self.emit(Instruction::Closure {
                 function_index: func_idx,
-                upvalues,
+                upvalues: upvalues.into_boxed_slice(),
             });
         }
 
@@ -373,9 +373,9 @@ impl Compiler {
             self.compile_expression(step_expr)?;
             let idx = self.add_mutable_local("__step__");
             self.set_local_aliased("__step__", true);
-            Some(idx)
+            OptionalLocalIndex::some(idx)
         } else {
-            None
+            OptionalLocalIndex::none()
         };
 
         let for_idx = self.current_chunk().code.len();
@@ -983,7 +983,7 @@ impl Compiler {
         } else {
             self.emit(Instruction::Closure {
                 function_index: func_idx,
-                upvalues,
+                upvalues: upvalues.into_boxed_slice(),
             });
         }
 

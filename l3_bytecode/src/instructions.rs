@@ -1,9 +1,6 @@
 use l3_runtime::BuiltinId;
 
-use crate::{
-    Upvalues,
-    indices::{CodeOffset, ConstantIndex, LocalIndex, UpvalueIndex},
-};
+use crate::indices::{CodeOffset, ConstantIndex, LocalIndex, OptionalLocalIndex, UpvalueIndex};
 
 // ---------------------------------------------------------------------------
 // Upvalue descriptor (used in OpClosure)
@@ -82,7 +79,7 @@ pub enum Instruction {
         limit_index: LocalIndex,
         body_offset: CodeOffset,
         inclusive: bool,
-        step_index: Option<LocalIndex>,
+        step_index: OptionalLocalIndex,
     },
 
     Jump {
@@ -127,7 +124,7 @@ pub enum Instruction {
 
     Closure {
         function_index: ConstantIndex,
-        upvalues: Upvalues,
+        upvalues: Box<[UpvalueDesc]>,
     },
 
     GetUpvalue {

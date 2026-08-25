@@ -196,12 +196,11 @@ fn format_instruction(
             append(out, format_args!(" body={body:>OPERAND_WIDTH$}"));
             let cmp = if *inclusive { "LE" } else { "LT" };
             append(out, format_args!(" {cmp}"));
-            match step_index {
-                Some(si) => {
-                    let s = si.0;
-                    append(out, format_args!(" step={s:>OPERAND_WIDTH$}"));
-                },
-                None => out.push_str(" step=const1"),
+            if let Some(si) = step_index.into_option() {
+                let s = si.0;
+                append(out, format_args!(" step={s:>OPERAND_WIDTH$}"));
+            } else {
+                out.push_str(" step=const1");
             }
         },
 
@@ -241,7 +240,7 @@ fn format_instruction(
                 ),
             );
             let continuation_indent = HEADER_WIDTH + OP_WIDTH + 1;
-            for uv in upvalues {
+            for uv in upvalues.iter() {
                 let kind = if uv.is_local { "local" } else { "upvalue" };
                 out.push('\n');
                 append(out, format_args!("{offset:04} | "));

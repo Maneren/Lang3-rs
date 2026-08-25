@@ -9,7 +9,11 @@ use std::{
     vec::IntoIter,
 };
 
-pub use indices::{ChunkId, CodeOffset, ConstantIndex, LocalIndex, StackIndex, UpvalueIndex, idx};
+pub use indices::{
+    ChunkId, CodeOffset, ConstantIndex, LocalIndex, OptionalChunkId, OptionalCodeOffset,
+    OptionalConstantIndex, OptionalLocalIndex, OptionalStackIndex, OptionalUpvalueIndex,
+    StackIndex, UpvalueIndex, idx,
+};
 pub use instructions::{Instruction, UpvalueDesc};
 use l3_location::Location;
 use l3_runtime::{BytecodeFunction, Function, HeapData};
@@ -165,6 +169,23 @@ indexed_vec! {
     pub Upvalues,
     UpvalueIndex,
     UpvalueDesc
+}
+
+impl Upvalues {
+    /// Convert into a boxed slice for storage in `Instruction::Closure`.
+    /// The boxed slice is 16 bytes vs 24 for `Vec`, shrinking `Instruction`.
+    #[must_use]
+    pub fn into_boxed_slice(self) -> Box<[UpvalueDesc]> {
+        self.items.into_boxed_slice()
+    }
+
+    /// Create from a boxed slice (used in tests / deserialization).
+    #[must_use]
+    pub fn from_boxed_slice(slice: Box<[UpvalueDesc]>) -> Self {
+        Self {
+            items: slice.into_vec(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
