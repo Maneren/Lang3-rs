@@ -251,29 +251,35 @@ fn numeric_result(r: Result<Primitive, &'static str>) -> RuntimeResult<StackValu
 
 #[inline]
 pub fn add(a: &StackValue, b: &StackValue, heap: &mut Heap) -> RuntimeResult<StackValue> {
-    match (resolve(a, heap), resolve(b, heap)) {
-        (Resolved::Num(pa), Resolved::Num(pb)) => numeric_result(pa + pb),
-        (Resolved::Str(sa), Resolved::Str(sb)) => {
-            let mut s = String::with_capacity(sa.len() + sb.len());
-            s.push_str(sa);
-            s.push_str(sb);
-            Ok(heap.alloc_string(s))
+    match (a, b) {
+        (StackValue::Primitive(pa), StackValue::Primitive(pb)) => numeric_result(*pa + *pb),
+        _ => match (resolve(a, heap), resolve(b, heap)) {
+            (Resolved::Num(pa), Resolved::Num(pb)) => numeric_result(pa + pb),
+            (Resolved::Str(sa), Resolved::Str(sb)) => {
+                let mut s = String::with_capacity(sa.len() + sb.len());
+                s.push_str(sa);
+                s.push_str(sb);
+                Ok(heap.alloc_string(s))
+            },
+            (Resolved::Vec(va), Resolved::Vec(vb)) => {
+                let mut result = Vec::with_capacity(va.len() + vb.len());
+                result.extend_from_slice(va);
+                result.extend_from_slice(vb);
+                Ok(heap.alloc_vector(result))
+            },
+            _ => Err(RuntimeError::type_error("unsupported operand types for +")),
         },
-        (Resolved::Vec(va), Resolved::Vec(vb)) => {
-            let mut result = Vec::with_capacity(va.len() + vb.len());
-            result.extend_from_slice(va);
-            result.extend_from_slice(vb);
-            Ok(heap.alloc_vector(result))
-        },
-        _ => Err(RuntimeError::type_error("unsupported operand types for +")),
     }
 }
 
 #[inline]
 pub fn sub(a: &StackValue, b: &StackValue, heap: &mut Heap) -> RuntimeResult<StackValue> {
-    match (resolve(a, heap), resolve(b, heap)) {
-        (Resolved::Num(pa), Resolved::Num(pb)) => numeric_result(pa - pb),
-        _ => Err(RuntimeError::type_error("unsupported operand types for -")),
+    match (a, b) {
+        (StackValue::Primitive(pa), StackValue::Primitive(pb)) => numeric_result(*pa - *pb),
+        _ => match (resolve(a, heap), resolve(b, heap)) {
+            (Resolved::Num(pa), Resolved::Num(pb)) => numeric_result(pa - pb),
+            _ => Err(RuntimeError::type_error("unsupported operand types for -")),
+        },
     }
 }
 
@@ -299,40 +305,49 @@ fn repeat_vec(v: &[StackValue], n: i64) -> Vec<StackValue> {
 
 #[inline]
 pub fn mul(a: &StackValue, b: &StackValue, heap: &mut Heap) -> RuntimeResult<StackValue> {
-    match (resolve(a, heap), resolve(b, heap)) {
-        (Resolved::Num(pa), Resolved::Num(pb)) => numeric_result(pa * pb),
-        (Resolved::Num(Primitive::Integer(n)), Resolved::Str(s))
-        | (Resolved::Str(s), Resolved::Num(Primitive::Integer(n))) => {
-            Ok(heap.alloc_string(repeat_str(s, n)))
+    match (a, b) {
+        (StackValue::Primitive(pa), StackValue::Primitive(pb)) => numeric_result(*pa * *pb),
+        _ => match (resolve(a, heap), resolve(b, heap)) {
+            (Resolved::Num(pa), Resolved::Num(pb)) => numeric_result(pa * pb),
+            (Resolved::Num(Primitive::Integer(n)), Resolved::Str(s))
+            | (Resolved::Str(s), Resolved::Num(Primitive::Integer(n))) => {
+                Ok(heap.alloc_string(repeat_str(s, n)))
+            },
+            (Resolved::Vec(v), Resolved::Num(Primitive::Integer(n))) => {
+                Ok(heap.alloc_vector(repeat_vec(v, n)))
+            },
+            _ => Err(RuntimeError::type_error("unsupported operand types for *")),
         },
-        (Resolved::Vec(v), Resolved::Num(Primitive::Integer(n))) => {
-            Ok(heap.alloc_vector(repeat_vec(v, n)))
-        },
-        _ => Err(RuntimeError::type_error("unsupported operand types for *")),
     }
 }
 
 #[inline]
 pub fn div(a: &StackValue, b: &StackValue, heap: &mut Heap) -> RuntimeResult<StackValue> {
-    match (resolve(a, heap), resolve(b, heap)) {
-        (Resolved::Num(pa), Resolved::Num(pb)) => numeric_result(pa / pb),
-        _ => Err(RuntimeError::type_error("unsupported operand types for /")),
+    match (a, b) {
+        (StackValue::Primitive(pa), StackValue::Primitive(pb)) => numeric_result(*pa / *pb),
+        _ => match (resolve(a, heap), resolve(b, heap)) {
+            (Resolved::Num(pa), Resolved::Num(pb)) => numeric_result(pa / pb),
+            _ => Err(RuntimeError::type_error("unsupported operand types for /")),
+        },
     }
 }
 
 #[inline]
 pub fn modulo(a: &StackValue, b: &StackValue, heap: &mut Heap) -> RuntimeResult<StackValue> {
-    match (resolve(a, heap), resolve(b, heap)) {
-        (Resolved::Num(pa), Resolved::Num(pb)) => numeric_result(pa % pb),
-        _ => Err(RuntimeError::type_error("unsupported operand types for %")),
+    match (a, b) {
+        (StackValue::Primitive(pa), StackValue::Primitive(pb)) => numeric_result(*pa % *pb),
+        _ => match (resolve(a, heap), resolve(b, heap)) {
+            (Resolved::Num(pa), Resolved::Num(pb)) => numeric_result(pa % pb),
+            _ => Err(RuntimeError::type_error("unsupported operand types for %")),
+        },
     }
 }
 
 #[inline]
 pub fn pow(a: &StackValue, b: &StackValue, heap: &mut Heap) -> RuntimeResult<StackValue> {
-    match (resolve(a, heap), resolve(b, heap)) {
-        (Resolved::Num(pa), Resolved::Num(pb)) => {
-            pa.pow(pb).map(StackValue::Primitive).map_err(|e| match e {
+    match (a, b) {
+        (StackValue::Primitive(pa), StackValue::Primitive(pb)) => {
+            pa.pow(*pb).map(StackValue::Primitive).map_err(|e| match e {
                 PowError::ExponentTooLarge(exp) => RuntimeError::value(format!(
                     "exponent must be a non-negative 32-bit integer, got {exp}"
                 )),
@@ -341,7 +356,19 @@ pub fn pow(a: &StackValue, b: &StackValue, heap: &mut Heap) -> RuntimeResult<Sta
                 },
             })
         },
-        _ => Err(RuntimeError::type_error("unsupported operand types for ^")),
+        _ => match (resolve(a, heap), resolve(b, heap)) {
+            (Resolved::Num(pa), Resolved::Num(pb)) => {
+                pa.pow(pb).map(StackValue::Primitive).map_err(|e| match e {
+                    PowError::ExponentTooLarge(exp) => RuntimeError::value(format!(
+                        "exponent must be a non-negative 32-bit integer, got {exp}"
+                    )),
+                    PowError::Unsupported => {
+                        RuntimeError::type_error("unsupported operand types for ^")
+                    },
+                })
+            },
+            _ => Err(RuntimeError::type_error("unsupported operand types for ^")),
+        },
     }
 }
 
@@ -359,6 +386,9 @@ pub fn compare(a: &StackValue, b: &StackValue, heap: &Heap) -> Option<Ordering> 
             (Some(HeapData::String(sa)), Some(HeapData::String(sb))) => Some(sa.cmp(sb)),
             (Some(HeapData::Vector(va)), Some(HeapData::Vector(vb))) => {
                 compare_vectors(va, vb, heap, &mut Vec::new())
+            },
+            (Some(HeapData::Primitive(pa)), Some(HeapData::Primitive(pb))) => {
+                compare_primitives(*pa, *pb)
             },
             _ => None,
         },
@@ -425,11 +455,14 @@ fn compare_values(
 
 #[inline]
 pub fn negative(a: &StackValue, heap: &Heap) -> RuntimeResult<StackValue> {
-    match resolve(a, heap) {
-        Resolved::Num(p) => Ok(StackValue::Primitive(-p)),
-        _ => Err(RuntimeError::type_error(
-            "unsupported operand types for unary -",
-        )),
+    match a {
+        StackValue::Primitive(p) => Ok(StackValue::Primitive(-*p)),
+        _ => match resolve(a, heap) {
+            Resolved::Num(p) => Ok(StackValue::Primitive(-p)),
+            _ => Err(RuntimeError::type_error(
+                "unsupported operand types for unary -",
+            )),
+        },
     }
 }
 
@@ -441,11 +474,14 @@ pub fn not_op(a: &StackValue, heap: &Heap) -> StackValue {
 
 #[inline]
 fn integer_index(sv: &StackValue, heap: &Heap) -> RuntimeResult<i64> {
-    match resolve(sv, heap) {
-        Resolved::Num(Primitive::Integer(i)) => Ok(i),
-        _ => Err(RuntimeError::type_error(
-            "index to a container must be an integer",
-        )),
+    match sv {
+        StackValue::Primitive(Primitive::Integer(i)) => Ok(*i),
+        _ => match resolve(sv, heap) {
+            Resolved::Num(Primitive::Integer(i)) => Ok(i),
+            _ => Err(RuntimeError::type_error(
+                "index to a container must be an integer",
+            )),
+        },
     }
 }
 
