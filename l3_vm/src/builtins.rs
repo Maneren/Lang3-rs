@@ -392,9 +392,8 @@ fn builtin_sum(args: &[StackValue], heap: &mut Heap) -> RuntimeResult<StackValue
     }
 }
 
-#[must_use]
-pub fn builtins() -> Vec<(&'static str, Builtin)> {
-    vec![
+fn builtins_array() -> [(&'static str, Builtin); BuiltinId::COUNT] {
+    [
         ("print", wrap(builtin_print)),
         ("println", wrap(builtin_println)),
         ("assert", wrap(builtin_assert)),
@@ -418,26 +417,6 @@ pub fn builtins() -> Vec<(&'static str, Builtin)> {
 }
 
 #[must_use]
-pub fn builtin_for_id(id: BuiltinId) -> Builtin {
-    match id {
-        BuiltinId::Print => wrap(builtin_print),
-        BuiltinId::Println => wrap(builtin_println),
-        BuiltinId::Assert => wrap(builtin_assert),
-        BuiltinId::Error => wrap(builtin_error),
-        BuiltinId::Int => wrap(builtin_int),
-        BuiltinId::Str => wrap_infallible(builtin_str),
-        BuiltinId::Len => wrap(builtin_len),
-        BuiltinId::Head => wrap(builtin_head),
-        BuiltinId::Tail => wrap(builtin_tail),
-        BuiltinId::Drop => wrap(builtin_drop),
-        BuiltinId::Take => wrap(builtin_take),
-        BuiltinId::Range => wrap(builtin_range),
-        BuiltinId::Id => wrap(builtin_id),
-        BuiltinId::Map => wrap(builtin_map),
-        BuiltinId::Count => wrap(builtin_count),
-        BuiltinId::Random => wrap(builtin_random),
-        BuiltinId::Input => wrap_infallible(builtin_input),
-        BuiltinId::Sleep => wrap(builtin_sleep),
-        BuiltinId::Sum => wrap(builtin_sum),
-    }
+pub fn builtins() -> Vec<(&'static str, Builtin)> {
+    builtins_array().into_iter().collect()
 }

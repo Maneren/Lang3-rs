@@ -58,23 +58,20 @@ impl<'a> BytecodeVM<'a> {
         };
 
         // Register builtins — pre-resolve to indices for fast dispatch.
-        let mut builtin_values = vec![StackValue::Nil; BuiltinId::COUNT];
-        let mut builtin_bodies: Vec<builtins::Builtin> = Vec::with_capacity(BuiltinId::COUNT);
-        // Fill bodies in id order; placeholder for now, will be overwritten.
-        builtin_bodies.resize(BuiltinId::COUNT, builtins::builtin_for_id(BuiltinId::Print));
-        for id in BuiltinId::ALL {
-            let body = builtins::builtin_for_id(id);
-            let func = vm
-                .heap
-                .alloc_function(Function::Builtin(BuiltinFunction::new(
-                    Rc::from(id.name().to_string()),
-                    Rc::clone(&body),
-                )));
-            vm.global_symbols.insert(id.name().to_string(), func);
-            let idx = id.as_usize();
-            builtin_values[idx] = func;
-            builtin_bodies[idx] = body;
-        }
+        let (builtin_values, builtin_bodies): (Vec<_>, Vec<_>) = builtins::builtins()
+            .into_iter()
+            .map(|(name, body)| {
+                let func = vm
+                    .heap
+                    .alloc_function(Function::Builtin(BuiltinFunction::new(
+                        Rc::from(name.to_string()),
+                        Rc::clone(&body),
+                    )));
+                vm.global_symbols.insert(name.to_string(), func);
+                (func, body)
+            })
+            .unzip();
+
         vm.builtin_values = builtin_values;
         vm.builtin_bodies = builtin_bodies;
 
