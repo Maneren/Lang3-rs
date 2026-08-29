@@ -1,7 +1,6 @@
 #![allow(clippy::panic_in_result_fn, reason = "test assertions panic by design")]
-//! Tests that verify the proposed optimizations in
-//! docs/OPTIMIZATION_ANALYSIS.md have been implemented. After landing, all
-//! `gap_*` style tests now assert the optimized bytecode shape.
+//! Tests that verify the proposed optimizations have been implemented. After
+//! landing, all `gap_*` style tests now assert the optimized bytecode shape.
 
 use std::{error::Error, io};
 
@@ -54,11 +53,10 @@ fn gap_branch_elimination_if_true() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn desired_branch_elimination_if_true() -> Result<(), Box<dyn Error>> {
+fn desired_branch_elimination_if_true() {
     let src = "if true then println(1) else println(2) end\n";
     let bc = bytecode(src);
     assert!(!bc.contains("JUMP_IF"), "desired: no JumpIf, got:\n{bc}");
-    Ok(())
 }
 
 #[test]
@@ -104,14 +102,13 @@ fn gap_jumpif_with_propagated_constant() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn desired_jumpif_with_propagated_constant() -> Result<(), Box<dyn Error>> {
+fn desired_jumpif_with_propagated_constant() {
     let src = "let x = true\nif x then println(1) else println(2) end\n";
     let bc_opt = bytecode_opt(src);
     assert!(
         !bc_opt.contains("JUMP_IF"),
         "desired: no JumpIf after prop: {bc_opt}"
     );
-    Ok(())
 }
 
 #[test]
@@ -132,7 +129,7 @@ fn gap_jumpif_after_folded_comparison() -> Result<(), Box<dyn Error>> {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn gap_for_loop_step_local() -> Result<(), Box<dyn Error>> {
+fn gap_for_loop_step_local() {
     let src = "for i in 0..3 do println(i) end\n";
     let bc = bytecode(src);
     assert!(
@@ -144,18 +141,16 @@ fn gap_for_loop_step_local() -> Result<(), Box<dyn Error>> {
         bc_opt.contains("step=const1"),
         "optimized also const1: {bc_opt}"
     );
-    Ok(())
 }
 
 #[test]
-fn desired_for_loop_step_elided() -> Result<(), Box<dyn Error>> {
+fn desired_for_loop_step_elided() {
     let src = "for i in 0..3 do println(i) end\n";
     let bc = bytecode(src);
     assert!(
         bc.contains("step=const1"),
         "desired: step=const1 (None), got:\n{bc}"
     );
-    Ok(())
 }
 
 #[test]
@@ -183,7 +178,7 @@ fn gap_jump_to_next_not_removed() -> Result<(), Box<dyn Error>> {
     let bc_opt = bytecode_opt(src);
     // Hard to assert exact count; just ensure semantics and that jump-to-next was
     // handled
-    assert!(run_opt(src)? == "1");
+    assert_eq!(run_opt(src)?, "1");
     // The optimized bytecode should not contain a Jump that lands on the very next
     // instruction (we verify indirectly via not having two consecutive jumps to
     // same target)
@@ -192,12 +187,11 @@ fn gap_jump_to_next_not_removed() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn desired_jump_to_next_removed() -> Result<(), Box<dyn Error>> {
+fn desired_jump_to_next_removed() {
     let src = "fn f(x)\n  if x then return 1 end\n  return 2\nend\nprintln(f(true))\n";
     let bc_opt = bytecode_opt(src);
     let jumps = bc_opt.matches("JUMP ").count();
     assert!(jumps <= 2, "desired <=2 jumps, found {jumps} in:\n{bc_opt}");
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -242,12 +236,11 @@ fn gap_string_repeat_not_folded() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn desired_string_repeat_folded() -> Result<(), Box<dyn Error>> {
+fn desired_string_repeat_folded() {
     let src = "println(\"ab\" * 3)\n";
     let bc = bytecode(src);
     assert!(!bc.contains("MULTIPLY"), "desired: no MULTIPLY, got:\n{bc}");
     assert!(bc.contains("ababab"), "{bc}");
-    Ok(())
 }
 
 #[test]
@@ -284,7 +277,7 @@ fn gap_len_on_constant_string_not_folded() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn desired_len_on_constant_folded() -> Result<(), Box<dyn Error>> {
+fn desired_len_on_constant_folded() {
     let src = "println(len(\"hello\"))\n";
     let bc_opt = bytecode_opt(src);
     assert!(
@@ -292,7 +285,6 @@ fn desired_len_on_constant_folded() -> Result<(), Box<dyn Error>> {
         "desired: no CALL_BUILTIN len: {bc_opt}"
     );
     assert!(bc_opt.contains("(5)") || bc_opt.contains(" 5"), "{bc_opt}");
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -312,9 +304,8 @@ fn gap_logic_constant_lhs_not_folded() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn desired_logic_constant_lhs() -> Result<(), Box<dyn Error>> {
+fn desired_logic_constant_lhs() {
     let src = "println(true and false)\n";
     let bc = bytecode(src);
     assert!(!bc.contains("JUMP_IF"), "{bc}");
-    Ok(())
 }

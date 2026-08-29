@@ -1,4 +1,4 @@
-use std::{fs, io};
+use std::{fmt::Write as _, fs, io};
 
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use l3_bytecode::ProgramBytecode;
@@ -11,7 +11,7 @@ use l3_parser::parse_program;
 
 fn fixture_arithmetic() -> String {
     // Hot numeric loop — stresses propagation + folding inside tight loop
-    r#"
+    r"
 fn compute(n)
   let mut sum = 0
   let mut i = 0
@@ -28,31 +28,38 @@ while k < 50 do
   k += 1
 end
 println(total)
-"#
+"
     .to_string()
 }
 
+#[expect(clippy::unwrap_used, reason = "bench fixtures cannot fail")]
 fn fixture_constant_heavy() -> String {
     // Many foldable constants — compiler fold + optimizer window fold
-    let body: String = (0..500)
-        .map(|i| format!("let a{i} = {} + {}\n", i, i * 2))
-        .collect();
-    body + "println(a0 + a1)\n"
+    let mut body = String::new();
+    for i in 0..500 {
+        writeln!(body, "let a{i} = {} + {}", i, i * 2).unwrap();
+    }
+    writeln!(body, "println(a0 + a1)").unwrap();
+    body
 }
 
+#[expect(clippy::unwrap_used, reason = "bench fixtures cannot fail")]
 fn fixture_propagation_heavy() -> String {
     // Constant propagation chain
-    r#"
+    let mut s = String::from(
+        r"
 let x = 42
 let y = x
 let z = y
 let w = z + 1
 println(w)
-"#
-    .to_string()
-        + &(0..200)
-            .map(|i| format!("let v{i} = x + {i}\nprintln(v{i})\n"))
-            .collect::<String>()
+",
+    );
+    for i in 0..200 {
+        writeln!(s, "let v{i} = x + {i}").unwrap();
+        writeln!(s, "println(v{i})").unwrap();
+    }
+    s
 }
 
 fn fixture_branch_heavy() -> String {
@@ -64,19 +71,19 @@ fn fixture_branch_heavy() -> String {
 
 fn fixture_for_step_one() -> String {
     // Range-for with implicit step 1 — C-FOR-STEP1 candidate
-    r#"
+    r"
 let mut sum = 0
 for i in 0..20000 do
   sum += i
 end
 println(sum)
-"#
+"
     .to_string()
 }
 
 fn fixture_vector_append() -> String {
     // VectorAppend exclusive-ownership hot loop
-    r#"
+    r"
 let mut v = []
 let mut i = 0
 while i < 200 do
@@ -84,7 +91,7 @@ while i < 200 do
   i += 1
 end
 println(len(v))
-"#
+"
     .to_string()
 }
 
@@ -94,7 +101,7 @@ fn fixture_string_repeat() -> String {
 }
 
 fn fixture_closure_capture() -> String {
-    r#"
+    r"
 fn make_counter(n)
   let mut c = n
   return fn()
@@ -110,7 +117,7 @@ while i < 500 do
   i += 1
 end
 println(s)
-"#
+"
     .to_string()
 }
 
@@ -173,6 +180,7 @@ fn bench_compile(c: &mut Criterion) {
     g.finish();
 }
 
+#[expect(clippy::cast_precision_loss, reason = "percentage for display only")]
 fn bench_bytecode_size(c: &mut Criterion) {
     // Not a timing bench — reports bytecode len as criterion throughput/extra.
     // We still bench to ensure optimizer not regressing; the actual measurement
@@ -185,9 +193,10 @@ fn bench_bytecode_size(c: &mut Criterion) {
         let op: usize = bc_op.chunks.iter().map(|ch| ch.code.len().as_index()).sum();
         let const_un = bc_un.constants.len();
         let const_op = bc_op.constants.len();
+        let pct_saved = ((un as f64 - op as f64) / un as f64) * 100.0;
         eprintln!(
-            "[bytecode_size] {name}: instr {un}->{op} ({:.1}% saved) const {const_un}->{const_op}",
-            ((un as f64 - op as f64) / un as f64) * 100.0
+            "[bytecode_size] {name}: instr {un}->{op} ({pct_saved:.1}% saved) const \
+             {const_un}->{const_op}"
         );
         g.bench_with_input(BenchmarkId::new("size", name), &src, |b, src| {
             b.iter(|| compile_and_optimize(src));

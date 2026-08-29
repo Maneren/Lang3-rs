@@ -19,7 +19,7 @@ Workspace with 8 crates (topologically sorted):
 
 Dependency flow: `l3_location → l3_ast → l3_runtime → l3_bytecode → (l3_parser, l3_compiler, l3_vm) → l3`
 
-Key files: `l3_parser/src/grammar.lalrpop` (815 lines of grammar), `l3_vm/src/builtins.rs` (20 builtins), `l3_vm/src/lib.rs` (dispatch loop; `stack.rs` holds `VmStack`/`CallStack`/`CallFrame`), `l3_compiler/src/{lib.rs, context.rs, alias.rs, fold.rs, compile.rs}` (compiler split by concern), `plan/` directory has bytecode optimization docs.
+Key files: `l3_parser/src/grammar.lalrpop` (815 lines of grammar), `l3_vm/src/builtins.rs` (20 builtins), `l3_vm/src/lib.rs` (dispatch loop; `stack.rs` holds `VmStack`/`CallStack`/`CallFrame`), `l3_compiler/src/{lib.rs, context.rs, alias.rs, fold.rs, compile.rs}` (compiler split by concern).
 
 ## Tests
 
